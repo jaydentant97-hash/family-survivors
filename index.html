@@ -5044,14 +5044,15 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = '4f1f0319cf';
+const VER = '75b7308705';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }, un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const canPlay = () => !!(window.WebSocket && window.crypto && crypto.subtle) && !hot;
 
-/* The matchmaking services only ever see scrambled text: everything is locked with a key made from the room code. */
+/* Names, progress and game data only travel between the phones. The matchmaker sees connection details, never who is playing;
+   anything sent through the message services is locked with a key made from the room code. */
 async function makeBus(code, onMsg){
   const enc = new TextEncoder(), raw = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits', 'deriveKey']);
   const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:enc.encode('family-survivors'), iterations:60000, hash:'SHA-256'}, raw, {name:'AES-GCM', length:256}, false, ['encrypt', 'decrypt']);
@@ -5066,10 +5067,15 @@ async function makeBus(code, onMsg){
     const tk = store.get('tk', null) || rid(10); store.set('tk', tk);
     let ws; try { ws = new WebSocket(`${NC.peer}?key=peerjs&id=fsv-${tag}-${addr}&token=${tk}&version=1.5.4`); } catch(e){ return; }
     pws.set(addr, ws); let hb;
-    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch(_){ return; } if (m.type === 'OPEN'){ ws.up = true; tries = 0; hb = setInterval(() => { try { ws.send('{"type":"HEARTBEAT"}'); } catch(_){} }, 5000); if (ws.q) for (const x of ws.q) ws.send(x); ws.q = null; } else if (m.payload && m.payload.e) take(m.payload.e); };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch(_){ return; } if (m.type === 'OPEN'){ ws.up = true; tries = 0; hb = setInterval(() => { try { ws.send('{"type":"HEARTBEAT"}'); } catch(_){} }, 5000); if (ws.q) for (const x of ws.q) ws.send(x); ws.q = null; } else if (m.payload && m.src && (m.type === 'OFFER' || m.type === 'ANSWER')){ // the matchmaker's own standard messages
+      const p = m.payload, from = String(m.src).split('-').pop(), sdp = p.sdp && typeof p.sdp.sdp === 'string' ? p.sdp.sdp : null; if (sdp && from.length < 20) onMsg({k:m.type === 'OFFER' ? 'offer' : 'answer', sid:String(p.connectionId || '').replace(/^dc_/, ''), from, sdp, v:p.metadata && p.metadata.v}); } };
     ws.onclose = () => { clearInterval(hb); if (pws.get(addr) === ws) pws.delete(addr); if (!dead && addrs.has(addr)) setTimeout(() => { if (!pws.has(addr)) peerOpen(addr, tries + 1); }, Math.min(15000, 300 + 1500 * tries)); };
   };
-  const peerSend = (to, e, kind) => { for (const ws of pws.values()){ if (!ws.up) continue; ws.send(JSON.stringify({type:kind === 'answer' ? 'ANSWER' : 'OFFER', dst:`fsv-${tag}-${to}`, payload:{e}})); return true; } return false; };
+  const peerSend = (to, o) => {
+    if (!o.sdp || (o.k !== 'offer' && o.k !== 'answer')) return false; // it only passes on connection details
+    const id = 'dc_' + o.sid, payload = o.k === 'offer' ? {sdp:{type:'offer', sdp:o.sdp}, type:'data', connectionId:id, metadata:{v:o.v}, label:id, reliable:true, serialization:'json'} : {sdp:{type:'answer', sdp:o.sdp}, type:'data', connectionId:id};
+    for (const ws of pws.values()) if (ws.up && ws.readyState === 1){ ws.send(JSON.stringify({type:o.k.toUpperCase(), dst:`fsv-${tag}-${to}`, payload})); return true; } return false;
+  };
   // service 2: public message brokers (MQTT). Also the back-up road when two phones cannot reach each other directly
   const str = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
   const pkt = (h, body) => { let n = body.length; const l = []; do { let b = n % 128; n = n >> 7; if (n) b |= 128; l.push(b); } while (n); const u = new Uint8Array(1 + l.length + body.length); u[0] = h; u.set(l, 1); u.set(body, 1 + l.length); return u; };
@@ -5094,7 +5100,7 @@ async function makeBus(code, onMsg){
   return {
     listen(a){ if (addrs.has(a)) return; addrs.add(a); peerOpen(a); for (const c of mq) sub(c, a); },
     mute(a){ addrs.delete(a); const w = pws.get(a); if (w){ pws.delete(a); w.close(); } },
-    async send(to, o, relay, via){ o.id = rid(12); const e = await lock(o); if (dead) return false; const a = mqSend(to, e, via); return (relay ? false : peerSend(to, e, o.k)) || a; },
+    async send(to, o, relay, via){ o.id = rid(12); const b = relay ? false : peerSend(to, o); if (!mq.some(c => c.up)) return b; const e = await lock(o); if (dead) return false; return mqSend(to, e, via) || b; },
     poke(){ for (const w of [...pws.values()]) w.close(); for (const c of mq) if (c.ws) c.ws.close(); },
     up: () => mq.some(c => c.up) || [...pws.values()].some(w => w.up), relayUp: () => mq.some(c => c.up),
     close(){ dead = true; for (const w of pws.values()) w.close(); for (const c of mq) if (c.ws) c.ws.close(); }
@@ -5150,7 +5156,7 @@ async function dial(N){
   const redo = () => { if (!live()) return; if (pc) pc.close(); N.pend = null; N.dialing = false; N.fails = (N.fails || 0) + 1; if (N.fails % 3 === 0) N.noDirect = false; roomUI(); dial(N); };
   for (let i = 0; i < 60 && live() && !N.bus.up(); i++) await new Promise(r => setTimeout(r, 100));
   if (!live()) return;
-  let n = 0; const ask = () => { if (!live() || me.ans) return; if (n++ > 3){ redo(); return; } for (const h of HA) N.bus.send(h, {k:'offer', sid, from:N.addr, sdp, v:VER}); N.dt = setTimeout(ask, 1300); };
+  let n = 0; const ask = () => { if (!live() || me.ans) return; if (n++ > 3){ redo(); return; } for (const h of n < 2 ? new Set([HA[N.ep % 4], HA[(N.ep + 1) % 4]]) : HA) N.bus.send(h, {k:'offer', sid, from:N.addr, sdp, v:VER}); N.dt = setTimeout(ask, 1300); };
   me.heard = direct => { clearTimeout(N.dt); if (!direct) relay(); else N.dt = setTimeout(relay, 6000); }; // no direct road after 6 s: use the back-up
   ask();
 }
@@ -5163,7 +5169,7 @@ async function busMsg(N, m, via){
   if (m.k === 'offer' && N.host){
     if (N.seenSid && N.seenSid.has(m.sid)) return; (N.seenSid = N.seenSid || new Set()).add(m.sid);
     const L = mkLink(); L.sid = m.sid; N.wait = N.wait || {}; N.wait[m.sid] = {L, to:m.from}; const hi = () => { L.got = x => { if (NET === N) hostGot(N, L, x); }; };
-    if (m.v !== VER){ N.bus.send(m.from, {k:'answer', sid:m.sid, from:N.addr, bad:'ver'}); return; }
+    if (m.v !== VER) N.bus.send(m.from, {k:'answer', sid:m.sid, from:N.addr, bad:'ver'});
     let sdp = null;
     if (NC.direct && m.sdp && window.RTCPeerConnection) try {
       const pc = new RTCPeerConnection({iceServers:NC.ice}); pc.ondatachannel = e => { const dc = e.channel, up = () => { if (!L.kind){ hi(); directLink(pc, dc, L); } }; dc.onmessage = x => { up(); if (L.kind === 'direct') L.got(JSON.parse(x.data)); }; if (dc.readyState === 'open') up(); else dc.onopen = up; };
@@ -5250,7 +5256,7 @@ function takeOver(N){
   if (document.hidden || !N.bus.up() || (N.dialing && N.pend && Object.values(N.pend).some(p => p.ans))) return false; // somebody did answer: the room still has a host
   if (performance.now() - N.lost < 4500 + i * 6000) return false;
   clearTimeout(N.dt); N.dialing = false; if (N.pend) for (const p of Object.values(N.pend)) try { p.pc && p.pc.close(); } catch(_){} N.pend = null;
-  N.host = true; N.ep++; N.epAt = N.log.length; N.up = null; N.links = new Map(); N.loads = N.loads || {}; N.seenSid = null; N.wait = {};
+  N.host = true; N.fork = false; N.ep++; N.epAt = N.log.length; N.up = null; N.links = new Map(); N.loads = N.loads || {}; N.seenSid = null; N.wait = {};
   for (const r of N.roster) if (r.own) N.owner = r.k;
   for (const r of N.roster){ if (r.h){ r.h = 0; r.on = 0; if (N.st !== 'run') r.drop = 1; } if (r.k === N.key){ r.h = 1; r.on = 1; r.rdy = 1; } if (!N.loads[r.k]){ const p = N.S && N.S.team.find(l => l.k === r.k); N.loads[r.k] = p || (r.k === N.key ? N.load : null); } }
   N.roster = N.roster.filter(r => !r.drop && r.k !== N.leftK); N.inp = {}; N.sent = {}; N.q = []; const ls = N.leftK ? players.findIndex(p => p.k === N.leftK) : -1; if (ls >= 0) N.q.push(['left', ls]); N.leftK = '';
@@ -5273,6 +5279,8 @@ function netFrame(dt){ // called on every screen refresh while a room is open
   if (now - pingAt > 1000){ pingAt = now; const m = {t:'p'}; if (N.host){ for (const [k, L] of N.links){ L.send(m); if (now - L.last > 6000) L.close(); } } else if (N.up){ N.up.send(m); if (now - N.up.last > (N.up.kind === 'relay' ? 6000 : 3800)){ N.lost = now - 1500; N.up.close(); } } }
   if (!N.host && !N.up && N.ok){ if (!N.lost) N.lost = now; if (takeOver(N)) return; }
   if (N.host && !N.links.size && (N.had || N.wasHost) && now - (N.probeAt || 0) > 4000 && N.bus.up()){ N.probeAt = now; HA.forEach(h => { N.bus.send(h, {k:'probe', ep:N.ep, key:N.key, from:N.addr}); }); }
+  if (!N.bus.up()) N.wasOff = true;
+  else if (N.wasOff){ N.wasOff = false; if (N.host && !N.links.size && N.had && !N.bus.relayUp()){ N.host = false; N.fork = true; N.dialing = false; N.pend = null; N.lost = now; for (const a of HA) N.bus.mute(a); dial(N); } }
   if (N.host && N.st === 'run' && N.hold && now < N.hold && N.roster.every(r => !r.on || r.k === N.key || N.links.has(r.k))) N.hold = now; // everybody has followed already
   if (N.host && N.st === 'run' && N.wasHost && N.hold && now >= N.hold){ N.hold = 0; players.forEach((p, s) => { if (p.k !== N.key && !N.links.has(p.k) && !p.gone) N.q.push(['gone', s]); }); }
   if (!MP || !N.S || MP.done) return;
