@@ -2075,7 +2075,7 @@ const cleanLoad = l => ({k:String(l.k || '').slice(0, 24), n:cleanName(l.n), c:C
 function addHero(l){
   l = cleanLoad(l); if (P && MP) tagOwner();
   meta = l.m; P = null; newHero(l.c, {k:l.k, name:l.n, cat:l.w, slot:players.length, vw:l.vw, vh:l.vh, meta:l.m});
-  const p = P; players.push(p);
+  const p = P; p.bx = p.by = p.mq = 0; p.steps = false; players.push(p);
   const i = p.slot, a = i / MAXP * TAU; p.x = Math.cos(a) * (i ? 44 : 0); p.y = Math.sin(a) * (i ? 44 : 0);
   for (const q of pets) if (q.o === p){ q.x = p.x - 20; q.y = p.y + 10; }
   G.vr = Math.max(G.vr || 0, Math.hypot(p.vw, p.vh)); G.n = teamN();
@@ -2098,7 +2098,8 @@ const coopRnd = () => { let a = MP.rs = MP.rs + 0x6D2B79F5 | 0; let t = Math.imu
 // one step of 1/30 s: orders first, then the world moves
 function coopStep(inputs, cmds){
   simRng = coopRnd; MP.tick++;
-  if (inputs) for (const s in inputs){ const p = players[s | 0], v = inputs[s]; if (p && Array.isArray(v)){ p.ix = clamp(+v[0] || 0, -100, 100) / 100; p.iy = clamp(+v[1] || 0, -100, 100) / 100; } }
+  if (inputs) for (const s in inputs){ const p = players[s | 0], v = inputs[s]; if (!p || !Array.isArray(v)) continue; p.ix = clamp(+v[0] || 0, -100, 100) / 100; p.iy = clamp(+v[1] || 0, -100, 100) / 100;
+    p.steps = v.length > 4; if (!p.steps) continue; p.mq = v[4] | 0; if (!p.gone && !(p.down > 0) && !G.over && !G.won){ p.bx += clamp(v[2] | 0, -6000, 6000) / 10; p.by += clamp(v[3] | 0, -6000, 6000) / 10; } }
   if (Array.isArray(cmds)) for (const c of cmds) coopCmd(c);
   G.n = teamN();
   if (G.gate) gateTick();
@@ -2111,7 +2112,7 @@ function coopCmd(c){
   const k = c[0], s = c[1] | 0, v = c[2], p = players[s];
   if (k === 'join'){ if (v && typeof v === 'object' && teamN() < MAXP && !players.some(q => q.k === v.k)) lateJoin(v); return; }
   if (!p) return;
-  if (k === 'gone' || k === 'left'){ p.gone = k === 'left' ? 2 : 1; p.ix = p.iy = 0; if (p.lu){ setP(p); while (p.lu) coopAuto(p); } if (!active().length && teamN() > 0 && players.some(q => !q.gone)) G.over = {won:false}; coopHud(); return; }
+  if (k === 'gone' || k === 'left'){ p.gone = k === 'left' ? 2 : 1; p.ix = p.iy = p.bx = p.by = 0; if (p.lu){ setP(p); while (p.lu) coopAuto(p); } if (!active().length && teamN() > 0 && players.some(q => !q.gone)) G.over = {won:false}; coopHud(); return; }
   if (k === 'back'){ if (p.gone){ p.gone = 0; p.inv = 2.5; if (p.down > 0){ p.down = 0; } p.hp = Math.max(p.hp, p.maxHp / 2); const q = players.find(o => o !== p && !o.gone && !(o.down > 0)); if (q && hyp(q.x - p.x, q.y - p.y) > 500){ p.x = q.x + 30; p.y = q.y; } coopHud(); } return; }
   if (p.gone) return;
   if (k === 'sp'){ if (!G.gate && !(p.down > 0)){ setP(p); useSpecial(); } }
@@ -2154,7 +2155,7 @@ function gateTick(){
 /* knocked down: a teammate standing close helps you up, or you get up by yourself after a while */
 const DOWN_T = 20, HELP_T = 2.5, HELP_R = 62;
 function goDown(){
-  P.hp = 0; P.falls = (P.falls || 0) + 1; P.down = P.downT = Math.min(45, DOWN_T + 5 * (P.falls - 1)); P.help = 0; P.moving = false; G.fx = {}; P.invSp = 0; G.combo = 0; comboUI();
+  P.hp = 0; P.falls = (P.falls || 0) + 1; P.down = P.downT = Math.min(45, DOWN_T + 5 * (P.falls - 1)); P.help = 0; P.moving = false; P.ix = P.iy = P.bx = P.by = 0; G.fx = {}; P.invSp = 0; G.combo = 0; comboUI();
   if (!active().length){ G.over = {won:false}; return; }
   const n = P.name, me = P === ME; aloud(() => { banner(me ? 'You are down! A teammate can help you up' : n + ' is down! Stand next to them to help', 2.6, true); sfx('powerdown'); }); coopHud();
 }
@@ -2190,24 +2191,25 @@ function markPrev(){ for (const l of smooth()) for (const e of l){ e.lx = e.x; e
 function coopRender(alpha){
   const ents = []; for (const l of smooth()) for (const e of l) ents.push(e); for (const p of players) for (const w of p.weapons) if (w.b) ents.push(w.b);
   for (const e of ents){ e.zx = e.x; e.zy = e.y; if (e.lx !== undefined && Math.abs(e.x - e.lx) < 90 && Math.abs(e.y - e.ly) < 90){ e.x = e.lx + (e.x - e.lx) * alpha; e.y = e.ly + (e.y - e.ly) * alpha; } }
-  const ox = MP.ox || 0, oy = MP.oy || 0; if (ME){ ME.x += ox; ME.y += oy; }
+  const M = ME, keep = M && [M.face, M.moving, M.anim]; if (M){ M.x = M.zx + (MP.ox || 0); M.y = M.zy + (MP.oy || 0); if (MP.own){ if (MP.lf) M.face = MP.lf; M.moving = MP.lm; M.anim = MP.la || 0; } }
   const ot = G.t; G.t = Math.max(0, G.t - (1 - alpha) * DT);
-  try { render(); } finally { G.t = ot; for (const e of ents){ e.x = e.zx; e.y = e.zy; } }
+  try { render(); } finally { G.t = ot; if (M) [M.face, M.moving, M.anim] = keep; for (const e of ents){ e.x = e.zx; e.y = e.zy; } }
 }
-// where your hero will be once the team's phones have heard about your last move
-function coopPredict(dt, inp){
-  const on = !G.gate && !G.over && !G.won && ME && !(ME.down > 0) && !ME.gone;
-  if (!on){ MP.ox = (MP.ox || 0) * .8; MP.oy = (MP.oy || 0) * .8; return; }
-  const sp = ME.speed * (ME.slowT > 0 ? .6 : 1), k = M0.exp(-dt * .9);
-  MP.ox = ((MP.ox || 0) + (inp[0] - ME.ix) * sp * dt) * k; MP.oy = ((MP.oy || 0) + (inp[1] - ME.iy) * sp * dt) * k;
-  const d = hyp(MP.ox, MP.oy), m = 46; if (d > m){ MP.ox *= m / d; MP.oy *= m / d; }
+// My hero on my screen = where the shared game has it + every step of mine it has not walked yet. Nothing is guessed, so nothing has to slide back.
+function coopPredict(N, inp, mx, my, dt, own){
+  let ox = ME.bx + N.mx, oy = ME.by + N.my; if (N.mv.length && N.mv[0][0] <= ME.mq) N.mv = N.mv.filter(m => m[0] > ME.mq); for (const m of N.mv){ ox += m[3] / 10; oy += m[4] / 10; }
+  const x = ME.x + ox, y = ME.y + oy; let ex = 0, ey = 0;
+  if (MP.rx !== undefined && MP.rk === ME){ // pushed by something, or steps that no longer count: ease over instead of jumping
+    const k = M0.exp(-dt * 11); ex = (MP.ex + MP.rx + mx - x) * k; ey = (MP.ey + MP.ry + my - y) * k; if (hyp(ex, ey) > 150) ex = ey = 0; }
+  MP.rk = ME; MP.rx = x; MP.ry = y; MP.ex = ex; MP.ey = ey; MP.ox = ox + ex; MP.oy = oy + ey;
+  MP.own = own; MP.lm = hyp(inp[0], inp[1]) > .05; if (Math.abs(inp[0]) > .1) MP.lf = inp[0] > 0 ? 1 : -1; if (MP.lm) MP.la = (MP.la || 0) + dt;
 }
 // fingerprint of the whole game, to prove that all phones agree
 const HF = new Float64Array(1), HI = new Int32Array(HF.buffer);
 function coopHash(){
   let h = MP.rs ^ MP.tick; const add = v => { HF[0] = v; h = Math.imul(h ^ HI[0], 16777619) ^ (h >>> 13); h = Math.imul(h ^ HI[1], 16777619) ^ (h >>> 11); };
   add(G.t); add(G.xp); add(G.level); add(G.kills); add(enemies.length); add(projs.length); add(gems.length); add(picks.length); add(bullets.length); add(gear.length); add(zones.length);
-  for (const p of players){ add(p.x); add(p.y); add(p.hp); add(p._sp); add(p._coins); }
+  for (const p of players){ add(p.x); add(p.y); add(p.hp); add(p._sp); add(p._coins); add(p.bx || 0); add(p.by || 0); add(p.mq || 0); }
   for (const e of enemies){ add(e.x); add(e.y); add(e.hp); }
   for (const p of projs) add(p.x);
   return h >>> 0;
@@ -3596,7 +3598,12 @@ function moveHero(dt){
   const ix = P.ix, iy = P.iy;
   P.moving = Math.hypot(ix, iy) > .05;
   P.slowT = (P.slowT || 0) - dt;
-  if (!G.won){ const ps = P.speed * (P.slowT > 0 ? .6 : 1); P.x += ix * ps * dt; P.y += iy * ps * dt; }
+  if (G.won) P.bx = P.by = 0;
+  else if (MP && P.steps){ // walk off the reported steps, a little faster when many arrive at once
+    const m = Math.sqrt(P.bx * P.bx + P.by * P.by), c = P.speed * dt, st = c * (m > 9 * c ? 2.6 : m > 4 * c ? 1.7 : 1.12);
+    if (m <= st){ P.x += P.bx; P.y += P.by; P.bx = P.by = 0; } else { const k = st / m; P.x += P.bx * k; P.y += P.by * k; P.bx -= P.bx * k; P.by -= P.by * k; }
+    if (m > .5) P.moving = true;
+  } else { const ps = P.speed * (P.slowT > 0 ? .6 : 1); P.x += ix * ps * dt; P.y += iy * ps * dt; }
   if (Math.abs(ix) > .1) P.face = ix > 0 ? 1 : -1;
   if (P.moving) P.anim += dt;
   P.hp = Math.min(P.maxHp, P.hp + P.regen * dt);
@@ -6423,11 +6430,11 @@ addEventListener('keydown', () => initAudio(), true);
 cv.addEventListener('pointerdown', e => {
   if (G.state !== 'play') return;
   e.preventDefault();
-  if (joy && joy.active) return;
+  if (joy && joy.active && !e.isPrimary) return; // a new first finger always counts, even if the last one was never reported as lifted
   joy = {id:e.pointerId, cx:e.clientX, cy:e.clientY, x:e.clientX, y:e.clientY, active:true};
   try { cv.setPointerCapture(e.pointerId); } catch(_){}
 });
-cv.addEventListener('pointermove', e => { if (joy && e.pointerId === joy.id){ joy.x = e.clientX; joy.y = e.clientY; } });
+cv.addEventListener('pointermove', e => { if (joy && e.pointerId === joy.id){ joy.x = e.clientX; joy.y = e.clientY; } else if (!joy && e.buttons && G.state === 'play' && !(MP && G.gate)) joy = {id:e.pointerId, cx:e.clientX, cy:e.clientY, x:e.clientX, y:e.clientY, active:true}; }); // the thumb stayed down while a menu came and went
 const endJoy = e => { if (joy && e.pointerId === joy.id) joy = null; };
 cv.addEventListener('pointerup', endJoy); cv.addEventListener('pointercancel', endJoy);
 const KM = {ArrowLeft:'left', a:'left', A:'left', ArrowRight:'right', d:'right', D:'right', ArrowUp:'up', w:'up', W:'up', ArrowDown:'down', s:'down', S:'down'};
@@ -6471,7 +6478,7 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = 'a0019d3405';
+const VER = '90a4163c2c';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
@@ -6535,6 +6542,9 @@ async function makeBus(code, onMsg){
 }
 
 /* a link is one open line to one other phone, direct if possible */
+const fastLine = (L, df) => { df.onopen = () => { L.fast = df; }; if (df.readyState === 'open') L.fast = df; df.onmessage = e => { if (L.kind !== 'direct' || !L.on) return; L.last = performance.now(); let m; try { m = JSON.parse(e.data); } catch(_){ return; } L.got(m); }; };
+const isFast = L => !!L.fast && L.fast.readyState === 'open' && L.fast.bufferedAmount < 60000;
+const sendFast = (L, m) => { if (L.on) try { L.fast.send(JSON.stringify(m)); } catch(_){} };
 function directLink(pc, dc, L){ dc.onmessage = e => { L.last = performance.now(); let m; try { m = JSON.parse(e.data); } catch(_){ return; } L.got(m); }; dc.onclose = () => L.close(); L.kind = 'direct'; L.raw = m => { if (dc.readyState === 'open') dc.send(JSON.stringify(m)); }; L.end = () => { try { dc.close(); pc.close(); } catch(_){} }; }
 function relayLink(bus, to, sid, L){ // numbered messages, sent again until the other side has them
   let out = [], n = 0, want = 0, hold = {}, ackDue = false, tm;
@@ -6556,7 +6566,7 @@ const HA = ['h0', 'h1', 'h2', 'h3'], TPS = 15; // the host answers on one of fou
 let NET = null;
 async function netOpen(code, host, load, key){
   netClose();
-  const N = NET = {code, host, key: key || rid(12), addr:'m' + rid(8), load, ep:0, st:'lobby', links:new Map(), roster:[], opts:{mode:settings.mode === 'endless' ? 'endless' : 'boss', diff:settings.diff, lead:''}, banned:new Set(), log:[], inp:{}, sent:{}, q:[], epAt:0, bus:null, up:null, status:'Connecting...', t0:performance.now()};
+  const N = NET = {code, host, key: key || rid(12), addr:'m' + rid(8), load, ep:0, st:'lobby', links:new Map(), roster:[], opts:{mode:settings.mode === 'endless' ? 'endless' : 'boss', diff:settings.diff, lead:''}, banned:new Set(), log:[], inp:{}, got:{}, mv:[], mx:0, my:0, mq:0, mvGot:0, q:[], epAt:0, bus:null, up:null, status:'Connecting...', t0:performance.now()};
   store.set('room', {code, key:N.key, t:Date.now()}); stayAwake();
   N.bus = await makeBus(code, (m, via) => { if (NET === N) busMsg(N, m, via); });
   if (NET !== N){ N.bus.close(); return N; }
@@ -6574,7 +6584,7 @@ async function dial(N){
   N.dialing = true; const sid = rid(10), L = mkLink(), me = {L}; N.pend = {[sid]:me}; let pc = null, sdp = null;
   const live = () => NET === N && !N.host && N.pend && N.pend[sid] === me && !L.kind;
   if (NC.direct && window.RTCPeerConnection && !N.noDirect) try {
-    pc = new RTCPeerConnection({iceServers:NC.ice}); me.pc = pc; const dc = pc.createDataChannel('g', {ordered:true});
+    pc = new RTCPeerConnection({iceServers:NC.ice}); me.pc = pc; const dc = pc.createDataChannel('g', {ordered:true}); fastLine(L, pc.createDataChannel('f', {ordered:false, maxRetransmits:0}));
     dc.onopen = () => { if (live()){ directLink(pc, dc, L); linkUp(N, L); } else pc.close(); };
     pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed' && live()) relay(); };
     await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); sdp = pc.localDescription.sdp;
@@ -6590,7 +6600,7 @@ async function dial(N){
 function linkUp(N, L){
   if (NET !== N || N.host){ L.close(); return; }
   clearTimeout(N.dt); N.dialing = false; N.up = L; N.lost = 0; N.fails = 0; L.got = m => { if (NET === N) guestGot(N, m); }; L.gone = () => { if (NET === N && N.up === L){ N.up = null; N.lost = performance.now(); if (N.st !== 'run') roomUI(); dial(N); } };
-  L.send({t:'hi', v:VER, k:N.key, load:N.load, have:N.S && !N.fork ? N.log.length : 0, run:N.S && !N.fork ? N.S.run : '', ep:N.ep}); N.fork = false;
+  L.send({t:'hi', v:VER, k:N.key, load:N.load, have:N.S && !N.fork ? N.log.length : 0, run:N.S && !N.fork ? N.S.run : '', ep:N.ep}); N.fork = false; if (N.later){ for (const c of N.later) L.send({t:'c', c}); N.later = null; }
 }
 async function busMsg(N, m, via){
   if (m.k === 'offer' && N.host){
@@ -6599,7 +6609,7 @@ async function busMsg(N, m, via){
     if (m.v !== VER) N.bus.send(m.from, {k:'answer', sid:m.sid, from:N.addr, bad:'ver'});
     let sdp = null;
     if (NC.direct && m.sdp && window.RTCPeerConnection) try {
-      const pc = new RTCPeerConnection({iceServers:NC.ice}); pc.ondatachannel = e => { const dc = e.channel, up = () => { if (!L.kind){ hi(); directLink(pc, dc, L); } }; dc.onmessage = x => { up(); if (L.kind === 'direct') L.got(JSON.parse(x.data)); }; if (dc.readyState === 'open') up(); else dc.onopen = up; };
+      const pc = new RTCPeerConnection({iceServers:NC.ice}); pc.ondatachannel = e => { if (e.channel.label === 'f'){ fastLine(L, e.channel); return; } const dc = e.channel, up = () => { if (!L.kind){ hi(); directLink(pc, dc, L); } }; dc.onmessage = x => { up(); if (L.kind === 'direct') L.got(JSON.parse(x.data)); }; if (dc.readyState === 'open') up(); else dc.onopen = up; };
       await pc.setRemoteDescription({type:'offer', sdp:m.sdp}); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); sdp = pc.localDescription.sdp; setTimeout(() => { if (L.kind !== 'direct') pc.close(); }, 20000);
     } catch(e){ sdp = null; }
     if (NET === N && N.host) N.bus.send(m.from, {k:'answer', sid:m.sid, from:N.addr, sdp});
@@ -6636,18 +6646,18 @@ function hostGot(N, L, m){
       const same = m.run === N.S.run && m.have <= N.log.length && !(m.ep < N.ep && m.have > N.epAt), from = same ? m.have : 0;
       if (!same) L.send({t:'go', S:N.S, ep:N.ep});
       for (let i = from; i < N.log.length; i += 300) L.send({t:'log', n:i, l:N.log.slice(i, i + 300)});
-      const s = players.findIndex(p => p.k === k); N.q.push(s >= 0 ? ['back', s] : ['join', 0, load]); N.sent[s] = null; if (s >= 0) delete N.inp[s];
+      const s = players.findIndex(p => p.k === k); N.q.push(s >= 0 ? ['back', s] : ['join', 0, load]); if (s >= 0){ delete N.inp[s]; delete N.got[s]; }
     } else if (N.S && m.run === N.S.run && !(m.ep < N.ep && m.have > N.epAt)) for (let i = m.have; i < N.log.length; i += 300) L.send({t:'log', n:i, l:N.log.slice(i, i + 300)}); // the end of a run they dropped out of
     tell(N, rosterMsg(N)); roomUI(); if (r.own && N.st === 'lobby') setTimeout(() => { if (NET === N && N.host && N.st === 'lobby' && N.links.has(k)) stepDown(N, false, k) && roomUI(); }, 900); return;
   }
   const r = N.roster.find(x => x.k === L.k); if (!r || N.links.get(L.k) !== L) return;
-  if (r.on === 0 && m.t !== 'bye' && m.t !== 'away' && m.t !== 'p'){ r.on = 1; const s = players.findIndex(p => p.k === r.k); if (N.st === 'run' && s >= 0) N.q.push(['back', s]); tell(N, rosterMsg(N)); roomUI(); }
+  if (r.on === 0 && m.t !== 'bye' && m.t !== 'away' && m.t !== 'p' && m.t !== 'h' && !(m.t === 'i' && m.l && m.l.length)){ r.on = 1; const s = players.findIndex(p => p.k === r.k); if (N.st === 'run' && s >= 0) N.q.push(['back', s]); tell(N, rosterMsg(N)); roomUI(); }
   const slot = () => MP ? players.findIndex(p => p.k === L.k) : -1;
-  if (m.t === 'i'){ const s = slot(); if (s >= 0) N.inp[s] = [m.x | 0, m.y | 0]; }
+  if (m.t === 'i'){ const s = slot(); if (s >= 0 && Array.isArray(m.l) && N.S && m.r === N.S.run) hostMove(N, s, m.l); }
   else if (m.t === 'c'){ const s = slot(); if (s >= 0 && Array.isArray(m.c) && ['sp', 'pick', 're', 'go', 'pause', 'resume', 'say'].includes(m.c[0]) && N.q.length < 200) N.q.push([m.c[0], s, m.c[1] | 0]); }
   else if (m.t === 'me' && N.st !== 'run'){ const load = cleanLoad(m.load); load.k = L.k; r.c = freeHero(N, load.c, r.k) === load.c ? load.c : r.c; load.c = r.c; r.w = load.w; r.n = load.n; r.rdy = m.rdy ? 1 : 0; N.loads[r.k] = load; tell(N, rosterMsg(N)); roomUI(); }
   else if (m.t === 'h'){ if (N.hash && N.hash[m.n] !== undefined && N.hash[m.n] !== m.h){ N.bad = (N.bad || 0) + 1; L.send({t:'sync'}); } }
-  else if (m.t === 'need'){ const i = Math.max(0, m.n | 0); L.send({t:'log', n:i, l:N.log.slice(i, i + 600)}); }
+  else if (m.t === 'need'){ const i = Math.max(0, m.n | 0); if (N.S && m.r === N.S.run && i < N.log.length) L.send({t:'log', n:i, l:N.log.slice(i, i + 600)}); }
   else if (m.t === 'away'){ r.on = 0; const s = slot(); if (s >= 0) N.q.push(['gone', s]); tell(N, rosterMsg(N)); roomUI(); }
   else if (m.t === 'bye'){ const s = slot(); L.gone = null; N.links.delete(L.k); N.roster = N.roster.filter(x => x !== r); if (s >= 0) N.q.push(['left', s]); setTimeout(() => L.close(), 300); tell(N, rosterMsg(N)); roomUI(); }
 }
@@ -6657,24 +6667,46 @@ function hostStart(){
   const team = N.roster.filter(r => r.on && N.loads[r.k]).map(r => Object.assign({}, N.loads[r.k], {k:r.k, n:r.n, c:r.c})); N.roster = N.roster.filter(r => r.on);
   const heroes = team.map(l => l.c), lead = N.opts.lead === '?' ? heroes[(vrnd() * heroes.length) | 0] : CHM[N.opts.lead] ? N.opts.lead : heroes[0];
   const S = {run:rid(10), seed:(vrnd() * 4294967296) | 0, diff:N.opts.diff, mode:N.opts.mode, lead, team};
-  N.st = 'run'; N.q = []; N.inp = {}; N.sent = {}; N.epAt = 0;
+  N.st = 'run'; N.q = []; N.inp = {}; N.got = {}; N.epAt = 0;
   tell(N, {t:'go', S, ep:N.ep}); tell(N, rosterMsg(N)); runStart(N, S);
 }
+const lastStep = (N, s) => { let q = players[s] ? players[s].mq || 0 : 0; for (let i = N.turn; i < N.log.length; i++){ const d = N.log[i], v = d && d[0] && d[0][s]; if (v && v[4] > q) q = v[4]; } return q; }; // the newest step of this hero in the log
+function hostMove(N, s, l){
+  if (N.got[s] === undefined) N.got[s] = lastStep(N, s);
+  for (const m of l){ if (!Array.isArray(m) || !((m[0] | 0) > N.got[s])) continue; const v = N.inp[s] || (N.inp[s] = [0, 0, 0, 0, 0]); v[0] = m[1] | 0; v[1] = m[2] | 0; v[2] += m[3] | 0; v[3] += m[4] | 0; v[4] = N.got[s] = m[0] | 0; }
+}
 function hostTurn(N){ // gather everybody's moves for the next 1/15 s and send them to all
-  let i = 0; for (const s in N.inp){ const v = N.inp[s], w = N.sent[s]; if (!w || v[0] !== w[0] || v[1] !== w[1]){ (i = i || {})[s] = v; N.sent[s] = v; } }
+  if (ME.k === N.key){ cutStep(N); hostMove(N, ME.slot, N.mv); }
+  let i = 0; for (const s in N.inp) (i = i || {})[s] = N.inp[s]; N.inp = {};
   const c = N.q.length ? N.q.splice(0) : 0, d = c ? [i, c] : i ? [i] : 0;
-  N.log.push(d); tell(N, {t:'u', n:N.log.length - 1, d});
+  N.log.push(d); const n = N.log.length - 1, r = N.S.run, l = N.log.slice(-(players.length > 4 ? 3 : 5)), one = {t:'u', r, n, l:[d]}, few = {t:'u', r, n, l};
+  for (const L of N.links.values()) if (isFast(L)) sendFast(L, few); else L.send(one); // the fast line repeats the last few turns, in case one got lost
 }
 /* what a guest does */
 function guestGot(N, m){
   if (!m || typeof m !== 'object') return;
   if (m.t === 'wel' || m.t === 'who'){ N.roster = Array.isArray(m.r) ? m.r.slice(0, 16).map(r => ({k:String(r.k), n:cleanName(r.n), c:CHM[r.c] ? r.c : CH[0].id, w:CATS.includes(r.w) ? r.w : 'A', on:r.on ? 1 : 0, rdy:r.rdy ? 1 : 0, h:r.h ? 1 : 0, own:r.own ? 1 : 0})) : []; N.opts = {mode:m.o && m.o.mode === 'endless' ? 'endless' : 'boss', diff:m.o && DIFFS[m.o.diff] ? m.o.diff : 'normal', lead:m.o ? String(m.o.lead || '') : ''}; N.ok = true; N.ep = m.ep | 0; const me = N.roster.find(r => r.k === N.key); if (me) N.load.c = me.c; if (m.st === 'lobby') N.st = 'lobby'; roomUI(); }
   else if (m.t === 'go'){ if (!m.S || !Array.isArray(m.S.team)) return; N.st = 'run'; N.ep = m.ep | 0; runStart(N, m.S); }
-  else if (m.t === 'u'){ if (!N.S) return; if (m.n === N.log.length) N.log.push(m.d); else if (m.n > N.log.length && !(N.asked > performance.now() - 1500)){ N.asked = performance.now(); N.up.send({t:'need', n:N.log.length}); } }
+  else if (m.t === 'u'){ if (!N.S || m.r !== N.S.run || !Array.isArray(m.l)) return; const a = m.n - m.l.length + 1; if (a > N.log.length) askLog(N, 500); else for (let i = 0; i < m.l.length; i++) if (a + i === N.log.length) N.log.push(m.l[i]); }
   else if (m.t === 'log'){ if (!N.S || !Array.isArray(m.l)) return; for (let i = 0; i < m.l.length; i++) if (m.n + i === N.log.length) N.log.push(m.l[i]); }
   else if (m.t === 'sync'){ N.resync = (N.resync || 0) + 1; if (N.S && N.resync < 4){ const l = N.log; runStart(N, N.S); N.log = l; } }
   else if (m.t === 'hand'){ const u = N.up; N.up = null; if (u){ u.gone = null; u.close(); } N.leftK = ''; N.handTo = String(m.to || ''); N.roster.forEach(r => { if (r.h){ r.on = 0; if (m.left) N.leftK = r.k; } }); const first = nextHosts(N)[0]; N.lost = performance.now() - (first && first.k === N.key ? 60000 : 0); takeOver(N) || dial(N); }
   else if (m.t === 'no') netFail(m.why);
+}
+const askLog = (N, ms) => { const now = performance.now(); if (N.up && N.S && !(N.asked > now - ms)){ N.asked = now; N.up.send({t:'need', r:N.S.run, n:N.log.length}); } };
+// my hero's steps: numbered, and kept until the shared game has walked them
+function cutStep(N){
+  const x = Math.round(N.mx * 10), y = Math.round(N.my * 10), d = N.dir, w = N.wasDir || [0, 0]; N.cutAt = performance.now(); if (!x && !y && d[0] === w[0] && d[1] === w[1]) return;
+  N.mx -= x / 10; N.my -= y / 10; N.wasDir = d; N.mq = Math.max(N.mq, ME.mq | 0, N.mvGot) + 1; N.mv.push([N.mq, d[0], d[1], x, y]);
+}
+function guestSteps(N, now){ // tell the host
+  for (; N.scan < N.log.length; N.scan++){ const d = N.log[N.scan], v = d && d[0] && d[0][ME.slot]; if (v && v[4] > N.mvGot) N.mvGot = v[4]; }
+  const w = N.wasDir || [0, 0], stop = !N.dir[0] && !N.dir[1] && (w[0] || w[1]), go = (N.dir[0] || N.dir[1]) && !w[0] && !w[1], L = N.up; let cutNow = false;
+  if (now - N.cutAt > 1000 / TPS - 3 || ((stop || go) && now - N.cutAt > 24)){ const n = N.mv.length; cutStep(N); cutNow = N.mv.length > n; }
+  if (!L) return; if (N.mvLink !== L){ N.mvLink = L; N.mvSent = 0; }
+  const wait = N.mv.filter(m => m[0] > N.mvGot); if (!wait.length) return; const r = N.S.run;
+  if (isFast(L)){ if (cutNow || now - N.mvAt > 90){ N.mvAt = now; sendFast(L, {t:'i', r, l:wait.slice(0, 40)}); } if (!(now - N.mvSafe < 700)){ N.mvSafe = now; if (wait[0][0] === N.mvOld) L.send({t:'i', r, l:wait.slice(0, 40)}); N.mvOld = wait[0][0]; } }
+  else { const l = wait.filter(m => m[0] > N.mvSent); if (l.length){ N.mvSent = l[l.length - 1][0]; L.send({t:'i', r, l}); } }
 }
 /* the host vanished: the next person on the list takes over, and nobody loses anything */
 const nextHosts = N => N.roster.filter(r => !r.h && r.on).sort((a, b) => (b.k === N.handTo) - (a.k === N.handTo));
@@ -6686,7 +6718,7 @@ function takeOver(N){
   N.host = true; N.fork = false; N.ep++; N.epAt = N.log.length; N.up = null; N.links = new Map(); N.loads = N.loads || {}; N.seenSid = null; N.wait = {};
   for (const r of N.roster) if (r.own) N.owner = r.k;
   for (const r of N.roster){ if (r.h){ r.h = 0; r.on = 0; if (N.st !== 'run') r.drop = 1; } if (r.k === N.key){ r.h = 1; r.on = 1; r.rdy = 1; } if (!N.loads[r.k]){ const p = N.S && N.S.team.find(l => l.k === r.k); N.loads[r.k] = p || (r.k === N.key ? N.load : null); } }
-  N.roster = N.roster.filter(r => !r.drop && r.k !== N.leftK); N.inp = {}; N.sent = {}; N.q = []; const ls = N.leftK ? players.findIndex(p => p.k === N.leftK) : -1; if (ls >= 0) N.q.push(['left', ls]); N.leftK = '';
+  N.roster = N.roster.filter(r => !r.drop && r.k !== N.leftK); N.inp = {}; N.got = {}; N.q = []; const ls = N.leftK ? players.findIndex(p => p.k === N.leftK) : -1; if (ls >= 0) N.q.push(['left', ls]); N.leftK = '';
   N.bus.listen(HA[N.ep % 4]); N.hold = performance.now() + (N.st === 'run' && N.roster.some(r => r.on && r.k !== N.key) ? 3500 : 0); N.wasHost = true; N.handTo = '';
   roomUI(); return true;
 }
@@ -6697,10 +6729,10 @@ function stepDown(N, left, to){ // the host puts the phone away: hand the room t
 }
 
 /* ---------- running the shared game ---------- */
-function runStart(N, S){ N.S = S; N.log = []; N.turn = 0; N.sub = 0; N.acc = 0; N.hAcc = 0; N.stall = 0; N.hash = {}; N.hold = 0; N.peak = 0; coopBegin(S, N.key); }
+function runStart(N, S){ N.S = S; N.log = []; N.turn = 0; N.sub = 0; N.acc = 0; N.hAcc = 0; N.stall = 0; N.hash = {}; N.hold = 0; N.peak = 0; N.mv = []; N.mx = N.my = 0; N.mq = N.mvGot = N.scan = N.mvSent = 0; N.dir = N.wasDir = [0, 0]; N.cutAt = N.mvAt = 0; N.inp = {}; N.got = {}; coopBegin(S, N.key); }
 const mySlot = () => MP && ME ? ME.slot : -1;
-function coopSend(c){ const N = NET; if (!N || !MP) return; if (N.host) N.q.push([c[0], ME.slot, c[1] | 0]); else if (N.up) N.up.send({t:'c', c}); }
-let inLast = [0, 0], inAt = 0, pingAt = 0;
+function coopSend(c){ const N = NET; if (!N || !MP) return; if (N.host) N.q.push([c[0], ME.slot, c[1] | 0]); else if (N.up) N.up.send({t:'c', c}); else if (c[0] === 'pick' || c[0] === 'go' || c[0] === 'resume') (N.later = N.later || []).push(c); }
+let pingAt = 0;
 function netFrame(dt){ // called on every screen refresh while a room is open
   const N = NET, now = performance.now(); if (!N || !N.bus) return;
   if (now - pingAt > 1000){ pingAt = now; const m = {t:'p'}; if (N.host){ for (const [k, L] of N.links){ L.send(m); if (now - L.last > 6000) L.close(); } } else if (N.up){ N.up.send(m); if (now - N.up.last > (N.up.kind === 'relay' ? 6000 : 3800)){ N.lost = now - 1500; N.up.close(); } } }
@@ -6712,10 +6744,11 @@ function netFrame(dt){ // called on every screen refresh while a room is open
   if (N.host && N.st === 'run' && N.wasHost && N.hold && now >= N.hold){ N.hold = 0; players.forEach((p, s) => { if (p.k !== N.key && !N.links.has(p.k) && !p.gone) N.q.push(['gone', s]); }); }
   if (!MP || !N.S || MP.done) return;
   if (botOn) coopBot(N);
-  // my stick
-  const inp = ME.k === N.key && G.state === 'play' && !G.gate && !G.over && !(ME.down > 0) ? readInput() : [0, 0], q = [Math.round(inp[0] * 100), Math.round(inp[1] * 100)];
-  if ((q[0] !== inLast[0] || q[1] !== inLast[1]) && now - inAt > 45){ inLast = q; inAt = now; }
-  if (N.host) N.inp[ME.slot] = inLast; else if (N.up && (N.inSent !== inLast || now - (N.inSentAt || 0) > 700)){ N.inSent = inLast; N.inSentAt = now; N.up.send({t:'i', x:inLast[0], y:inLast[1]}); }
+  // my stick moves my own hero right here; the others hear about it
+  if (ME.k === N.key && ME.gone && !MP.fast && !N.host && N.up && !document.hidden && now - (N.hereAt || 0) > 1500){ N.hereAt = now; N.up.send({t:'i', l:[]}); }
+  const mine = ME.k === N.key, can = mine && G.state === 'play' && !G.gate && !G.over && !G.won && !(ME.down > 0) && !ME.gone && !MP.fast && (N.host || (N.up && N.stall < 1 && N.mv.length < 48));
+  const inp = can ? readInput() : [0, 0], sp = can ? ME.speed * (ME.slowT > 0 ? .6 : 1) * (G.slowmo > 0 ? .3 : 1) * dt : 0, mx = inp[0] * sp, my = inp[1] * sp;
+  if (mine && !MP.fast){ N.mx += mx; N.my += my; if (!can) N.mx = N.my = 0; const a = Math.round(inp[0] * 100), b = Math.round(inp[1] * 100); if (a !== N.dir[0] || b !== N.dir[1]) N.dir = [a, b]; if (!N.host) guestSteps(N, now); }
   if (N.host && !G.over && !(N.hold > now)){ N.hAcc = Math.min(N.hAcc + dt, .5); while (N.hAcc >= 1 / TPS){ N.hAcc -= 1 / TPS; hostTurn(N); } }
   // play the turns that have arrived
   const have = () => N.log.length - N.turn, slow = have();
@@ -6724,14 +6757,14 @@ function netFrame(dt){ // called on every screen refresh while a room is open
     const t0 = performance.now(); while (have() > 2 && performance.now() - t0 < 26) oneStep(N);
     coopCatch(1 - have() / Math.max(1, N.peak)); if (have() <= 2){ MP.fast = false; coopAwake(); }
   } else {
-    const base = N.host ? .5 : N.up && N.up.kind === 'relay' ? 3.5 : 1.6, wantT = N.want = N.host ? .5 : Math.max(base, (N.want || base) - dt * .04), rate // keep a little in hand, and more when the connection is bumpy
+    const base = N.host ? .5 : N.up && N.up.kind === 'relay' ? 2.5 : 1.1, wantT = N.want = N.host ? .5 : Math.max(base, (N.want || base) - dt * .15), rate // keep a little in hand, and more when the connection is bumpy
       = N.host && slow < 4 ? 1 : clamp(1 + (slow - N.sub * .5 - wantT) * .06, .9, 1.6);
     N.acc = Math.min(N.acc + dt * rate, .25); let g = 0;
     while (N.acc >= DT){ if (!N.sub && !have()){ N.acc = Math.min(N.acc, DT); break; } N.acc -= DT; oneStep(N); if (++g > 6) break; }
-    const was = N.stall; N.stall = have() || N.sub || G.over ? 0 : N.stall + dt; if (!N.host && was < .035 && N.stall >= .035) N.want = Math.min(9, N.want + .9); coopStall(N.stall);
+    const was = N.stall; N.stall = have() || N.sub || G.over ? 0 : N.stall + dt; if (!N.host && was < .035 && N.stall >= .035) N.want = Math.min(6, N.want + .6); if (!N.host && N.stall > .25) askLog(N, 400); coopStall(N.stall);
   }
   if (MP.fresh && !MP.fast){ MP.fresh = false; coopAwake(); }
-  coopPredict(dt, inp);
+  if (!MP.fast) coopPredict(N, inp, mx, my, dt, mine);
   if (G.over && !MP.done && ME.k !== N.key){ N.S = null; N.st = 'lobby'; coopAfter(); return; }
   if (G.over && !MP.done){ MP.done = true; const won = G.over.won; if (N.host){ N.st = 'lobby'; for (const r of N.roster) r.rdy = r.h ? 1 : 0; N.roster = N.roster.filter(r => r.on); tell(N, rosterMsg(N)); } coopOver(won); }
 }
@@ -6744,7 +6777,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden){ if (N.host) stepDown(N); else if (N.up) N.up.send({t:'away'}); return; }
   last = now; stayAwake(); if (now - hidAt > 8000) N.bus.poke();
   if (N.host) return;
-  if (N.up && N.up.on && now - N.up.last < 4000) N.up.send({t:'i', x:0, y:0}); // a short look elsewhere: still connected
+  if (N.up && N.up.on && now - N.up.last < 4000) N.up.send({t:'i', l:[]}); // a short look elsewhere: still connected
   else { if (N.up){ N.up.gone = null; N.up.close(); N.up = null; } N.lost = now; N.pend = null; N.dialing = false; clearTimeout(N.dt); dial(N); }
 });
 addEventListener('pagehide', () => { const N = NET; if (N && N.up) N.up.send({t:'away'}); });
@@ -6859,9 +6892,10 @@ function coopCards(lock){
   if (!ME.lu){ $('luTitle').innerHTML = ltHTML('Nice pick!', {max:520}); $('luCards').innerHTML = ''; $('luReroll').hidden = true; coopTick2(); return; }
   luChoices = ME.lu; const lu = XT[ME._c.id].lu, n = ME._pending; $('luTitle').innerHTML = ltHTML((n > 0 ? (n + 1) + ' upgrades! ' : '') + lu[(vrnd() * lu.length) | 0], {max:520}); const m = meta; meta = ME.meta; renderLU(lock); meta = m; coopTick2();
 }
-function coopPick(i){ if (!G.gate || !ME.lu || !ME.lu[i]) return; sfx('click'); for (const b of $('luCards').querySelectorAll('button')){ b.disabled = true; b.style.opacity = +b.dataset.i === i ? 1 : .35; } $('luReroll').hidden = true; coopSend(['pick', ME.dn * 8 + i]); }
+function coopPick(i){ if (!G.gate || !ME.lu || !ME.lu[i]) return; sfx('click'); for (const b of $('luCards').querySelectorAll('button')){ b.disabled = true; b.style.opacity = +b.dataset.i === i ? 1 : .35; } $('luReroll').hidden = true; MP.pk = [ME.dn, i, performance.now()]; coopSend(['pick', ME.dn * 8 + i]); }
 function coopTick2(){ // small texts that change while the team waits
   const g = G.gate, w = $('luWait'); if (!MP || MP.fast) return;
+  if (MP.pk && g && g.k === 'lu' && ME.lu && ME.dn === MP.pk[0] && performance.now() - MP.pk[2] > 1500 && NET && (NET.host || NET.up)){ MP.pk[2] = performance.now(); coopSend(['pick', ME.dn * 8 + MP.pk[1]]); }
   if (g && g.k === 'lu'){ const n = waitNames(p => p.lu), s = Math.max(0, Math.ceil(LU_TIME - g.t)); w.hidden = false; w.textContent = ME.lu ? (s <= 10 ? 'Pick one: ' + s : '') : n ? 'Waiting for ' + n + (s <= 10 ? ' (' + s + ')' : '') : ''; }
   else { w.hidden = true; if (g && g.k === 'boss' && !CUT && !MP.done){ const n = waitNames(p => !g.ok[p.slot]); coopMsg(n ? 'Waiting for ' + n : ''); } }
 }
