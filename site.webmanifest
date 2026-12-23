@@ -4,8 +4,8 @@
   "id": "/family-survivors/",
   "start_url": "/family-survivors/",
   "scope": "/family-survivors/",
-  "theme_color": "#1a1c2c",
-  "background_color": "#1a1c2c",
+  "theme_color": "#1b1040",
+  "background_color": "#1b1040",
   "icons": [
     {"src": "icons/fs-icon-192.png", "sizes": "192x192", "type": "image/png"},
     {"src": "icons/fs-icon-512.png", "sizes": "512x512", "type": "image/png"},
