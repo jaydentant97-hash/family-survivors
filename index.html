@@ -1023,10 +1023,10 @@ const WT = {
   pet:{dmg:16, cd:.5, speed:280}
 };
 const PASS = {
-  dmg:{max:5, d:'+12% damage'}, area:{max:5, d:'+10% area'}, cd:{max:5, d:'Weapons recharge 7% faster'},
-  speed:{max:5, d:'+8% move speed'}, hp:{max:5, d:'+20 max health'}, regen:{max:5, d:'Regenerate 0.3 health a second'},
-  armor:{max:5, d:'+1 armour: every hit does 1 less damage'}, pickup:{max:5, d:'+35% pickup range'},
-  proj:{max:2, d:'+1 projectile for every weapon'}, xp:{max:5, d:'+10% experience'}
+  dmg:{max:3, d:'+20% damage'}, area:{max:3, d:'+17% area'}, cd:{max:3, d:'Weapons recharge 11% faster'},
+  speed:{max:3, d:'+13% move speed'}, hp:{max:3, d:'+35 max health'}, regen:{max:3, d:'Regenerate 0.5 health a second'},
+  armor:{max:3, d:'+2 armour: every hit does 2 less damage'}, pickup:{max:3, d:'+60% pickup range'},
+  proj:{max:2, d:'+1 projectile for every weapon'}, xp:{max:3, d:'+17% experience'}
 };
 const CH = [
  {id:'jayden', name:'Jayden', role:'Electric guitarist', perkText:'Weapons cover 10% more area', perk:{area:.1}, world:'The Rock Stage', bg:'rock',
@@ -1222,7 +1222,8 @@ const TIER_T = [0, 45, 115, 190], MINI_T = [90, 180, 270], BOSS_T = 360, WAVE_EV
 const DIFFS = {easy:{name:'Easy', hp:0.8, dmg:0.9, spawn:0.95, boss:0.95}, normal:{name:'Normal', hp:1.7, dmg:1.85, spawn:1.4, boss:1.65}, hard:{name:'Hard', hp:2.4, dmg:2.5, spawn:1.6, boss:2.25}, hardplus:{name:'Hard+', hp:3.1, dmg:3.1, spawn:1.8, boss:2.9}};
 const COINMUL = {easy:.7, normal:1, hard:1.4, hardplus:1.8};
 const Z = 0.5; // buffer pixels per world unit
-const xpNeed = L => 5 + (L-1)*6 + Math.max(0, L-15)*8;
+const xpNeed = L => { const x = Math.min(L - 1, 13); return Math.round(5 + x * 5 + x * x + x * x * x * .42) + Math.max(0, L - 14) * 30; };
+const LU_GAP = 6; // seconds a gem upgrade waits after the last one; the extra gems are kept
 
 /* ---------- audio ---------- */
 let ac = null, sfxBus, musBus, noiseBuf, pulse25, pulse12;
@@ -2010,7 +2011,7 @@ let MP = null, players = [], ME = null, wide = false, shakeV = 0; // MP is set o
 let P = null, enemies = [], projs = [], zones = [], rings = [], bolts = [], gems = [], picks = [], bullets = [], nums = [], parts = [], pets = [];
 let grid = new Map();
 // these belong to one hero, so they follow whoever P is
-for (const k of ['c','story','era','stLog','sp','spReady','spUses','fx','luTitle','pending','goldLeft','combo','comboT','bestCombo','lastCombo','coins','rerolls','revive','evos','firstHit','bossHit','qDone','achNew','hurtFlash','clock','noSpec']){
+for (const k of ['c','story','era','stLog','sp','spReady','spUses','fx','luTitle','pending','combo','comboT','bestCombo','lastCombo','coins','rerolls','revive','evos','firstHit','bossHit','qDone','achNew','hurtFlash','clock','noSpec']){
   const q = '_' + k; Object.defineProperty(G, k, {enumerable:true, get: () => P ? P[q] : undefined, set: v => { if (P) P[q] = v; }});
 }
 Object.defineProperty(G, 'shake', {get: () => shakeV, set: v => { if (!MP || wide || P === ME) shakeV = v; }});
@@ -2135,7 +2136,7 @@ function lateJoin(l){
 }
 /* everyone levels up together and picks at the same time */
 function openTeamLevel(){
-  G.gate = {k:'lu', t:0};
+  G.gate = {k:'lu', t:0}; G.luAt = G.t + LU_GAP;
   for (const p of players){ p.lu = null; if (p._pending > 0){ setP(p); coopDeal(p); if (p.gone) while (p.lu) coopAuto(p); } }
   setP(ME); coopGateUI();
 }
@@ -2995,7 +2996,7 @@ const WFX = {
   haste:{n:'recharges', d:'Your other weapons recharge faster.', k:.95}, bounce:{n:'bounces', d:'Ricochets between enemies.', k:.92}, grow:{n:'grows', d:'Gets stronger as the run goes on.', k:.84},
   echo:{n:'repeats', d:'Everything it does happens twice.', k:.64}, finish:{n:'finishes off', d:'Beats weak enemies in one hit.', k:1}, speed:{n:'speeds you up', d:'You run faster while it works.', k:1.05}, hug:{n:'hugs', d:'Enemies are too cosy to move.', k:1}
 };
-const WTIER = [.95, 1, 1.2, 1.45, 1.9], WTN = ['Starter', 'Opener', 'Follow-on', 'Path finish', 'Legendary'], WSLOTS = 6;
+const WTIER = [1.05, 1.1, 1.32, 1.6, 2.1], WTN = ['Starter', 'Opener', 'Follow-on', 'Path finish', 'Legendary'], WSLOTS = 6;
 const WKIT = {jaydenC0:['millie'], jaydenC1:['millie', 'cape'], jaydenC29:['millie', 'wig'], janeC0:['george'], janeC7:['george', 'rosette'], ellenC0:['daisy'], ellenC2:['daisy', 'chef']};
 const WPN = {}, CATS = ['A', 'B', 'C'];
 for (const id in WRAW){
@@ -3014,9 +3015,9 @@ const WJJ = {}; // one extra weapon in every category, for two people only
 { const B_ = 'l! 6 6 3 15 5 b;l! 17 6 20 15 5 b;q! 1 15 5 3 y;q! 18 15 5 3 y;q! 6 3 12 17 b;e! 11.5 3 3 1.6 n;f 6 18 12 2 y;d y 6 7 7 6 8 7 9 6 10 7 11 6 12 7 13 6 14 7 15 6 16 7 17 6;b 9 9 .wwww/...w./...w./w..w./.ww..';
 for (const [ci, art, desc, up] of [
   ['jo', B_ + ';l 1 1 9 5 1 s;l 22 1 14 5 1 s;d r 1 0 0 1 22 0 23 1;o! 19 19 3.6 r;c 19 19 2 200 330 1 r+;l 15 21 12 22 1 r', 'Jo has been knitting this one for a very long time. Each finished jumper lands on the biggest crowd and hugs them flat. Then Jayden asks for another.',
-    ['Jo finds the other sleeve. Bigger jumper, +30% damage', 'Jo mutes Jayden\u2019s messages. Knits 14% faster, +30% damage', 'Jayden \u201clikes it roomy\u201d. Bigger jumper, +30% damage', 'The good needles! They were in the couch. Knits 14% faster, +30% damage']],
+    ['Jo finds the other sleeve and mutes Jayden\u2019s messages. Bigger jumper, knits 14% faster', 'Jayden \u201clikes it roomy\u201d. The good needles were in the couch. Bigger jumper, knits 14% faster']],
   ['jayden', B_ + ';q! 12 14 11 9 i;f 12 14 11 2 r;t 13 17 d 9TH', 'Jo finally finished it! While Jayden wears it, nothing can hurt him and his hugs hurt a lot. When it wears out, it\u2019s back of the line for the next one.',
-    ['Jo adds elbow patches. Bigger hugs, lasts longer, +30% damage', 'Jayden brings Jo a coffee. The line moves 14% faster, +30% damage', 'Now in extra large. Bigger hugs, lasts longer, +30% damage', 'Jayden brings cake. The line moves 14% faster, +30% damage']]])
+    ['Jayden brings Jo a coffee, and Jo adds elbow patches. Bigger hugs, lasts longer, line moves 14% faster', 'Now in extra large. Jayden brings cake. Bigger hugs, lasts longer, line moves 14% faster']]])
   WJJ[ci] = {id:'w-' + ci + 'J0', key:ci + 'J0', ci, cat:'J', i:30, name:'Jayden\u2019s Jumper', ty:'jumper', fx:'hug', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + ci + 'J0', art, col:'#3f6fe0', mv:'', desc, up, ss:ci === 'jayden' ? {dmg:44, cd:14.5, radius:94} : {}}; }
 const wDef = key => { const m = /^([a-z]+)([ABCJ])(\d+)$/.exec(key); return m[2] === 'J' ? WJJ[m[1]] : WPN[m[1]][m[2]].w[+m[3]]; };
 const catOf = id => { const k = (settings.cat || {})[id]; return CATS.includes(k) ? k : 'A'; };
@@ -3037,7 +3038,7 @@ const wLeads = d => d.tier === 3 ? 'Finishes this path and unlocks the legendary
 const wPow = w => w.def.fx === 'grow' ? 1 + Math.min(1.2, G.t * .002) : 1, wBig = w => w.def.fx === 'grow' ? 1 + Math.min(.35, G.t * .0008) : 1;
 function wst(w){
   const d = w.def, t = d.ty, f = d.fx, T = d.tier, L = w.lvl, n2 = (L >= 2) + (L >= 4), n3 = (L >= 3) + (L >= 5), s = Object.assign({}, WTY[t].s, d.ss), A = P.areaMul, xp = P.extraProj;
-  s.dmg *= WTIER[T] * WFX[f].k * Math.pow(1.3, L - 1) * P.dmgMul;
+  s.dmg *= WTIER[T] * WFX[f].k * Math.pow(2, (L - 1) / 2) * P.dmgMul;
   let hs = 1; for (const o of P.weapons) if (o !== w && o.def.ty && o.def.fx === 'haste') hs *= .94 - .015 * o.def.tier;
   s.cd *= Math.pow(.86, n3) * P.cdMul * hs;
   if (s.count){ s.count += n2 + xp; } else s.dmg *= Math.pow(1.1, xp);
@@ -3057,9 +3058,9 @@ function wst(w){
   return s;
 }
 function wUp(d, L){ // what a level gives, in words
-  const t = d.ty; if (d.up) return d.up[L - 2];
-  if (L === 2 || L === 4) return (t === 'companion' ? (L === 2 ? 'Runs 25% faster' : 'Hits also hurt nearby enemies') : WTY[t].l) + ', +30% damage';
-  return (t === 'orbit' ? 'Spins faster' : t === 'aura' ? 'Hits more often' : t === 'companion' ? 'Attacks 14% more often' : t === 'turret' ? 'Shoots 14% faster' : t === 'trail' ? 'Burns hotter' : 'Recharges 14% faster') + ((t === 'shot' || t === 'spread' || t === 'seeker') && L === 3 ? ', pierces 1 more' : '') + ', +30% damage';
+  const t = d.ty, D = ', double damage'; if (d.up) return d.up[L > 3 ? 1 : 0] + D;
+  const a = t === 'companion' ? (L === 3 ? 'Runs 25% faster' : 'Hits also hurt nearby enemies') : WTY[t].l;
+  return a + (t === 'orbit' ? ', spins faster' : t === 'aura' ? ', hits more often' : t === 'companion' ? ', attacks 14% more often' : t === 'turret' ? ', shoots 14% faster' : t === 'trail' ? ', burns hotter' : ', recharges 14% faster') + ((t === 'shot' || t === 'spread' || t === 'seeker') && L === 3 ? ', pierces 1 more' : '') + D;
 }
 
 /* ---------- what happens when a weapon touches an enemy ---------- */
@@ -3439,7 +3440,7 @@ function drawStatus(e, img){ // small signs over an enemy's head
 const catPick = (id, cur, mini) => `<div class="cats${mini ? ' mini' : ''}" role="group" aria-label="Weapon category">${CATS.map(k => { const c = WPN[id][k]; return `<button class="cat" data-cat="${k}" aria-pressed="${k === cur}"><i>${k}</i><img class="px" src="${iconURL(c.w[0].icon)}" alt=""><div><b>${c.n}</b><p>${c.s}</p><span>Starts with ${c.w[0].name}</span></div></button>`; }).join('')}</div>`;
 function treeHTML(id, k, live){ // live: the weapons of the run that is going on
   const W_ = WPN[id][k].w, own = live && ownW(), open = live && wOpen();
-  const node = w => { const o = own && own.find(x => x.def === w), nx = open && open.includes(w); return `<button class="wn t${w.tier}${o ? ' own' : nx ? ' next' : ''}" aria-expanded="false"><img class="px" src="${iconURL(w.icon)}" alt=""><span><b>${w.name}</b><small>${o ? 'Yours, level ' + o.lvl : WTY[w.ty].n + ', ' + WFX[w.fx].n}</small><em>${w.desc}</em></span></button>`; };
+  const node = w => { const o = own && own.find(x => x.def === w), nx = open && open.includes(w); return `<button class="wn t${w.tier}${o ? ' own' : nx ? ' next' : ''}" aria-expanded="false"><img class="px" src="${iconURL(w.icon)}" alt=""><span><b>${w.name}</b><small>${o ? 'Yours, level ' + lvShow(o.lvl) : WTY[w.ty].n + ', ' + WFX[w.fx].n}</small><em>${w.desc}</em></span></button>`; };
   const path = p => { const a = W_[1 + p * 7]; return `<div class="wpath">${node(a)}<div class="wbr">${a.kids.map(i => `<div>${node(W_[i])}${W_[i].kids.map(j => node(W_[j])).join('')}</div>`).join('')}</div></div>`; };
   return `<div class="wtree${live ? ' live' : ''}"><div class="wroot">${node(W_[0])}</div><div class="wdown"></div><div class="wpaths">${[0, 1, 2, 3].map(path).join('')}</div><div class="wdown"></div><div class="wroot">${node(W_[29])}</div>${WJJ[id] ? `<p class="wjj">Special order, in every category</p><div class="wroot">${node(WJJ[id])}</div>` : ''}</div>`;
 }
@@ -3455,7 +3456,7 @@ function newRun(id){
 }
 function newWorld(diffKey, endless){
   G.diff = DIFFS[diffKey]; G.diffKey = diffKey; G.endless = endless; G.minute = 0; G.over = null;
-  Object.assign(G, {t:0, kills:0, level:1, xp:0, xpNext:xpNeed(1), spawnAcc:0, nextWave:WAVE_EVERY, miniIdx:0, bossSpawned:false, boss:null, won:false, endT:0, bossShot:0,
+  Object.assign(G, {t:0, kills:0, level:1, xp:0, xpNext:xpNeed(1), luAt:0, spawnAcc:0, nextWave:WAVE_EVERY, miniIdx:0, bossSpawned:false, boss:null, won:false, endT:0, bossShot:0,
     evt:null, lastEvt:null, nextEvent:75 + rnd() * 25, slowmo:0, pops:[], wonRun:false, sec:0, gate:null}); shakeV = 0;
   enemies = []; projs = []; zones = []; rings = []; bolts = []; gems = []; picks = []; bullets = []; nums = []; parts = []; pets = []; hazards = []; gear = []; gfx = []; chN = 0; G.bubble = null; $('bubble').classList.remove('on');
 }
@@ -3463,7 +3464,7 @@ function newHero(id, o){
   const c = CHM[id];
   P = Object.assign({rb:{}, cat:'A', x:0, y:0, r:12, hp:120, maxHp:120, face:1, moving:false, anim:0, inv:0, invSp:0, ix:0, iy:0, kills:0, weapons:[], passives:[]}, o);
   Object.assign(G, {c, pending:0, hurtFlash:0, luTitle:null, sp:0, spReady:false, spUses:0, fx:{}, combo:0, comboT:0, bestCombo:0, coins:0, rerolls:1 + shopLvl('reroll'), revive:shopLvl('revive'), evos:0, firstHit:null, bossHit:false,
-    qDone:[], achNew:[], goldLeft:0, lastCombo:0});
+    qDone:[], achNew:[], lastCombo:0});
   addWeapon(WPN[id][P.cat].w[0]); rwInit(id); G.clock = null;
   if (c.w[0] && P.cat !== 'C'){ P.idleW = {def:c.w[0], lvl:1, idle:true}; pets.push({o:P, w:P.idleW, x:P.x - 20, y:P.y + 10, face:1, tgt:null, cd:0, anim:0, bite:0, moving:false}); } // the dog comes along for the walk
   recalc(); P.hp = P.maxHp;
@@ -3471,18 +3472,18 @@ function newHero(id, o){
 }
 function recalc(){
   const pk = G.c.perk, pl = t => (P.passives.find(p => p.t === t) || {lvl:0}).lvl, rb = k => P.rb[k] || 0;
-  P.dmgMul = (1 + (pk.dmg || 0)) * Math.pow(1.12, pl('dmg')) * (1 + .05 * shopLvl('dmg')) * (1 + (P.bonusDmg || 0)) * (1 + rb('dmg')) * (rb('pet') && P.cat !== 'C' ? 1.06 : 1);
-  P.areaMul = (1 + (pk.area || 0)) * Math.pow(1.1, pl('area')) * (1 + rb('area'));
-  P.cdMul = (1 - (pk.cd || 0)) * Math.pow(.93, pl('cd')) * (1 - rb('cd'));
-  P.speed = 120 * (1 + (pk.speed || 0)) * (1 + .08 * pl('speed')) * (1 + .04 * shopLvl('speed')) * (1 + rb('speed'));
+  P.dmgMul = (1 + (pk.dmg || 0)) * Math.pow(1.2, pl('dmg')) * (1 + .05 * shopLvl('dmg')) * (1 + (P.bonusDmg || 0)) * (1 + rb('dmg')) * (rb('pet') && P.cat !== 'C' ? 1.06 : 1);
+  P.areaMul = (1 + (pk.area || 0)) * Math.pow(1.17, pl('area')) * (1 + rb('area'));
+  P.cdMul = (1 - (pk.cd || 0)) * Math.pow(.89, pl('cd')) * (1 - rb('cd'));
+  P.speed = 120 * (1 + (pk.speed || 0)) * (1 + .13 * pl('speed')) * (1 + .04 * shopLvl('speed')) * (1 + rb('speed'));
   for (const w of P.weapons) if (w.def.fx === 'speed') P.speed *= 1.06 + .01 * w.def.tier;
-  const oldMax = P.maxHp; P.maxHp = 120 + (pk.hp || 0) + 20 * pl('hp') + (P.bonusHp || 0) + 10 * shopLvl('hp') + rb('hp');
+  const oldMax = P.maxHp; P.maxHp = 120 + (pk.hp || 0) + 35 * pl('hp') + (P.bonusHp || 0) + 10 * shopLvl('hp') + rb('hp');
   if (P.maxHp > oldMax) P.hp += P.maxHp - oldMax;
-  P.regen = (pk.regen || 0) + .3 * pl('regen') + rb('regen');
-  P.armor = (pk.armor || 0) + pl('armor') + rb('armor');
-  P.pickup = 70 * (1 + .35 * pl('pickup')) * (1 + .1 * shopLvl('pickup')) * (1 + rb('pickup'));
+  P.regen = (pk.regen || 0) + .5 * pl('regen') + rb('regen');
+  P.armor = (pk.armor || 0) + 2 * pl('armor') + rb('armor');
+  P.pickup = 70 * (1 + .6 * pl('pickup')) * (1 + .1 * shopLvl('pickup')) * (1 + rb('pickup'));
   P.extraProj = pl('proj');
-  P.xpMul = (1 + (pk.xp || 0)) * (1 + .1 * pl('xp')) * (1 + .05 * shopLvl('xp')) * (1 + rb('xp'));
+  P.xpMul = (1 + (pk.xp || 0)) * (1 + .17 * pl('xp')) * (1 + .05 * shopLvl('xp')) * (1 + rb('xp'));
   P.dodge = rb('dodge');
   for (const w of P.weapons) w.s = wstats(w);
   if (P.idleW){ P.idleW.lvl = rwLvl(); P.idleW.s = wstats(P.idleW); }
@@ -3509,6 +3510,7 @@ function addWeapon(def){
   if (def.ty){ addNew(def); return; }
   if (def.type === 'pet') pets.push({o:P, w, x:P.x - 20, y:P.y + 10, face:1, tgt:null, cd:0, anim:0, bite:0, moving:false});
 }
+const lvShow = l => (l + 1) >> 1, lvTag = (n, max) => n >= max ? 'MAX LEVEL' : 'Level ' + n;
 const wdesc = (def, L) => L === 1 ? def.desc : wUp(def, L);
 
 /* ---------- spawning ---------- */
@@ -3603,7 +3605,7 @@ function kill(e){
   if (r < 1/130) picks.push({x:e.x, y:e.y, type:'heart', t:0});
   else if (r < 1/130 + 1/420) picks.push({x:e.x, y:e.y, type:'magnet', t:0});
   else if (r < 1/130 + 1/420 + 1/160) picks.push({x:e.x, y:e.y, type:'coin', t:0});
-  else if (r < 1/130 + 1/420 + 1/160 + 1/900) picks.push({x:e.x, y:e.y, type:'chest', t:0});
+  else if (r < 1/130 + 1/420 + 1/160 + 1/(1800 * kXp())) picks.push({x:e.x, y:e.y, type:'chest', t:0});
 }
 function dropGem(x, y, v){
   if (gems.length > 380){ const g = gems[(rnd() * gems.length) | 0]; g.v += v; g.c = g.v >= 10 ? 2 : g.v >= 3 ? 1 : 0; return; }
@@ -3865,20 +3867,28 @@ function update(dt){
 
   for (const p of active()){ setP(p); storyTick(dt); }
   if (G.won){ G.endT -= dt; if (G.endT <= 0){ if (MP) G.over = {won:true}; else { setP(ME); if (botOn) endRun(true); else startVictory(); } } }
-  setP(ME);
+  setP(ME); levelTick();
   if (MP){ if (!G.won && !G.over && !G.gate && players.some(p => !p.gone && p._pending > 0)) openTeamLevel(); }
   else if (G.pending > 0 && G.state === 'play' && !G.won) openLevelUp();
   hudTick();
 }
 function gainXp(v){
   G.xp += v * P.xpMul * (G.evt && G.evt.k === 'rush' ? 2 : 1);
-  while (G.xp >= G.xpNext){ G.xp -= G.xpNext; G.level++; G.xpNext = xpNeed(G.level) * kXp(); if (MP){ const q = P; for (const p of players) if (p.gone !== 2){ setP(p); G.pending++; rwLevelUp(); } setP(q); } else { G.pending++; rwLevelUp(); } }
+}
+function levelTick(){
+  if (G.xp < G.xpNext || G.t < G.luAt || G.won) return;
+  G.xp -= G.xpNext; G.level++; G.xpNext = xpNeed(G.level) * kXp();
+  if (MP){ const q = P; for (const p of players) if (p.gone !== 2){ setP(p); G.pending++; rwLevelUp(); } setP(q); } else { G.pending++; rwLevelUp(); }
+}
+function goldGift(){
+  const w = ownW().filter(w => w.lvl < 5).sort((a, b) => a.lvl - b.lvl)[0]; if (!w){ P.hp = P.maxHp; return 'Full health'; }
+  w.lvl += 2; recalc(); renderInv(); return w.def.name + ' up to level ' + lvShow(w.lvl);
 }
 function usePick(p){
   if (p.type === 'heart'){ P.hp = Math.min(P.maxHp, P.hp + 35); banner(XT[G.c.id].heal[1] + '! +35 health', 1.4); sfx('pick'); }
   if (p.type === 'magnet'){ for (const g of gems) g.mag = true; banner('Magnet! All gems pulled in', 1.4); sfx('pick'); }
   if (p.type === 'chest'){ if (MP) for (const q of players) q._pending++; else G.pending++; G.luTitle = 'A present!'; sfx('pick'); }
-  if (p.type === 'gold'){ if (MP) for (const q of players){ q._pending += 2; } else { G.pending += 3; G.goldLeft += 3; } sfx('evolve'); if (MP) aloud(() => banner('Golden chest! 2 upgrades each', 1.8)); else banner('Golden chest! 3 upgrades', 1.8); unlock('golden'); }
+  if (p.type === 'gold'){ const o = P; let t = ''; for (const q of MP ? players : [P]){ if (MP) setP(q); G.pending++; const g = goldGift(); if (q === ME) t = g; } if (MP) setP(o); else G.luTitle = 'Golden chest!'; sfx('evolve'); const say = () => banner('Golden chest! ' + t, 2.4); if (MP) aloud(say); else say(); unlock('golden'); }
   if (p.type === 'coin'){ if (MP) for (const q of players) q._coins += 3; else G.coins += 3; sfx('coin'); pop('🪙', p.x, p.y - 8); }
 }
 
@@ -4634,7 +4644,7 @@ const CROWN_SP = .25; // finishing the 5-chapter quest: the special charges this
 const rwOwned = id => REWARD[id].filter((r, i) => stMeta(id).p[i] >= 3);
 function rwBuffs(id){ const b = {}; for (const r of rwOwned(id)) for (const k in r.b) b[k] = (b[k] || 0) + r.b[k]; return b; }
 const RW_PUSH = .08, rwPush = () => 1 + RW_PUSH * (MP ? players.reduce((n, p) => n + p.weapons.filter(w => w.rw).length, 0) / Math.max(1, players.length) : P ? P.weapons.filter(w => w.rw).length : 0);
-const rwLvl = () => Math.min(5, 1 + Math.floor(G.level / 9));
+const rwLvl = () => G.level >= 13 ? 5 : G.level >= 8 ? 3 : 1;
 function rwInit(id){ P.rb = rwBuffs(id); for (const r of rwOwned(id)) rwAdd(r); }
 function rwAdd(r){ addWeapon(r.def); const w = P.weapons[P.weapons.length - 1]; w.rw = true; w.lvl = rwLvl(); }
 // unlocked in the middle of a run: it joins straight away
@@ -5118,7 +5128,7 @@ let luChoices = [];
 const shuf = a => { for (let i = a.length - 1; i > 0; i--){ const j = (rnd() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function choicesFor(){ // new weapons only ever come from the ones you have
   const c = G.c, own = ownW(), nw = wOpen(), up = [], card = d => ({k:'w', def:d, lvl:1});
-  for (const w of own) if (w.lvl < 5) up.push({k:'w', def:w.def, lvl:w.lvl + 1});
+  for (const w of own) if (w.lvl < 5) up.push({k:'w', def:w.def, lvl:w.lvl + 2});
   for (const [ic, name, t, joke] of c.p){ const p = P.passives.find(x => x.t === t); const mx = PASS[t].max; if (p){ if (p.lvl < mx) up.push({k:'p', t, ic, name, joke, lvl:p.lvl + 1}); } else if (P.passives.length < 4) up.push({k:'p', t, ic, name, joke, lvl:1}); }
   shuf(up);
   const leg = nw.filter(d => d.tier === 4).map(card), fresh = shuf(nw.filter(d => d.tier < 4)).map(card);
@@ -5131,12 +5141,11 @@ function choicesFor(){ // new weapons only ever come from the ones you have
 }
 const botPick = l => l.find(c => c.k === 'w' && c.lvl === 1) || l.find(c => c.k === 'w') || l[0];
 function openLevelUp(){
-  G.state = 'levelup'; G.pending--; joy = null;
+  G.state = 'levelup'; G.pending--; G.luAt = G.t + LU_GAP; joy = null;
   luChoices = choicesFor();
   if (botOn){ applyChoice(botPick(luChoices)); return; }
   const lu = XT[G.c.id].lu;
   let title = G.luTitle || lu[(vrnd() * lu.length) | 0]; G.luTitle = null;
-  if (G.goldLeft > 0){ title = 'Golden chest! (' + (4 - G.goldLeft) + ' of 3)'; G.goldLeft--; }
   $('luTitle').innerHTML = ltHTML(title, {max:520});
   renderLU(true);
   $('levelup').hidden = false; sfx('level');
@@ -5145,13 +5154,13 @@ function renderLU(lock){
   const nW = ownW().length; $('luCards').innerHTML = `<p class="ws">${nW < WSLOTS ? nW + ' of ' + WSLOTS + ' weapon slots used' : 'All ' + WSLOTS + ' weapon slots are full'}</p>` + luChoices.map((ch, i) => {
     let icon, name, tag, desc, cls = '';
     if (ch.k === 'w'){
-      const d = ch.def, nw = ch.lvl === 1; icon = iconURL(d.icon); name = d.name; tag = !nw ? 'Level ' + ch.lvl : d.up ? 'AT LAST!' : d.tier === 4 ? 'LEGENDARY' : 'NEW'; desc = wdesc(d, ch.lvl); if (nw && d.tier === 4) cls = ' class="evo"';
+      const d = ch.def, nw = ch.lvl === 1; icon = iconURL(d.icon); name = d.name; tag = !nw ? lvTag(lvShow(ch.lvl), 3) : d.up ? 'AT LAST!' : d.tier === 4 ? 'LEGENDARY' : 'NEW'; desc = wdesc(d, ch.lvl); if (nw && d.tier === 4) cls = ' class="evo"';
       const l = nw && ownW().length < WSLOTS - 1 ? wLeads(d) : ''; if (l) desc += `</p><p class="ld">${l}`;
     }
-    else if (ch.k === 'p'){ icon = iconURL(ch.ic); name = ch.name; tag = ch.lvl === 1 ? 'NEW' : 'Level ' + ch.lvl; desc = PASS[ch.t].d + (ch.joke ? '. ' + ch.joke : ''); }
-    else if (ch.k === 'pow'){ icon = iconURL('💪'); name = 'Extra Practice'; tag = 'Boost'; desc = '+5% damage for every weapon'; }
-    else if (ch.k === 'tea'){ icon = iconURL('pass:tea'); name = 'Cup of Tea'; tag = 'Heal'; desc = 'Restore 40 health'; }
-    else { icon = iconURL('pass:meal'); name = 'Hearty Meal'; tag = 'Boost'; desc = '+10 max health'; }
+    else if (ch.k === 'p'){ icon = iconURL(ch.ic); name = ch.name; tag = ch.lvl === 1 ? 'NEW' : lvTag(ch.lvl, PASS[ch.t].max); desc = PASS[ch.t].d + (ch.joke ? '. ' + ch.joke : ''); }
+    else if (ch.k === 'pow'){ icon = iconURL('💪'); name = 'Extra Practice'; tag = 'Boost'; desc = '+15% damage for every weapon'; }
+    else if (ch.k === 'tea'){ icon = iconURL('pass:tea'); name = 'Cup of Tea'; tag = 'Heal'; desc = 'Restore 80 health'; }
+    else { icon = iconURL('pass:meal'); name = 'Hearty Meal'; tag = 'Boost'; desc = '+25 max health'; }
     return `<button data-i="${i}"${cls}${lock ? ' disabled' : ''}><img class="px" src="${icon}" alt=""><div><b>${name}</b><span class="t${tag === 'NEW' || tag === 'LEGENDARY' || tag === 'AT LAST!' ? '' : ' lv'}">${tag}</span><p>${desc}</p></div></button>`;
   }).join('');
   $('luReroll').hidden = G.rerolls <= 0;
@@ -5162,11 +5171,11 @@ function renderLU(lock){
 $('luCards').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (MP){ coopPick(+b.dataset.i); return; } applyChoice(luChoices[+b.dataset.i]); });
 $('luReroll').addEventListener('click', () => { if (MP){ sfx('click'); coopSend(['re']); return; } if (G.state !== 'levelup' || G.rerolls <= 0) return; G.rerolls--; sfx('click'); luChoices = choicesFor(); renderLU(false); });
 function applyChoice(ch){
-  if (ch.k === 'w'){ const w = P.weapons.find(x => x.def === ch.def); if (w) w.lvl++; else addWeapon(ch.def); }
+  if (ch.k === 'w'){ const w = P.weapons.find(x => x.def === ch.def); if (w) w.lvl += 2; else addWeapon(ch.def); }
   else if (ch.k === 'p'){ const p = P.passives.find(x => x.t === ch.t); if (p) p.lvl++; else P.passives.push({t:ch.t, ic:ch.ic, name:ch.name, lvl:1}); }
-  else if (ch.k === 'pow') P.bonusDmg = (P.bonusDmg || 0) + .05;
-  else if (ch.k === 'tea') P.hp = Math.min(P.maxHp, P.hp + 40);
-  else { P.bonusHp = (P.bonusHp || 0) + 10; }
+  else if (ch.k === 'pow') P.bonusDmg = (P.bonusDmg || 0) + .15;
+  else if (ch.k === 'tea') P.hp = Math.min(P.maxHp, P.hp + 80);
+  else { P.bonusHp = (P.bonusHp || 0) + 25; }
   recalc(); renderInv(); if (MP) return;
   $('levelup').hidden = true; G.state = 'play';
 }
@@ -5188,7 +5197,7 @@ function hudTick(){
 }
 function renderInv(){
   if (hush()) return;
-  $('inv').innerHTML = P.weapons.slice().sort((a, b) => !!a.rw - !!b.rw).map(w => `<div${w.rw ? ' class="rw"' : w.def.tier >= 3 ? ' class="evo"' : ''}><img class="px" src="${iconURL(w.def.icon)}" alt="${w.def.name}"><i>${w.lvl}</i></div>`).join('') +
+  $('inv').innerHTML = P.weapons.slice().sort((a, b) => !!a.rw - !!b.rw).map(w => `<div${w.rw ? ' class="rw"' : w.def.tier >= 3 ? ' class="evo"' : ''}><img class="px" src="${iconURL(w.def.icon)}" alt="${w.def.name}"><i>${lvShow(w.lvl)}</i></div>`).join('') +
     P.passives.map(p => `<div class="ps"><img class="px" src="${iconURL(p.ic)}" alt="${p.name}"><i>${p.lvl}</i></div>`).join('');
 }
 
@@ -6610,7 +6619,7 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = '0df8e86fcb';
+const VER = 'c735521453';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
