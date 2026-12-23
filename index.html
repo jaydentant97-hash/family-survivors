@@ -3607,7 +3607,7 @@ function moveHero(dt){
   if (Math.abs(ix) > .1) P.face = ix > 0 ? 1 : -1;
   if (P.moving) P.anim += dt;
   P.hp = Math.min(P.maxHp, P.hp + P.regen * dt);
-  P.inv -= dt; G.hurtFlash = Math.max(0, G.hurtFlash - dt);
+  P.inv -= dt;
 }
 function update(dt){
   G.t += dt;
@@ -3615,7 +3615,6 @@ function update(dt){
   const bot = botOn && !MP;
   if (MP) coopTick(dt);
   for (const p of active()){ setP(p); moveHero(dt); }
-  G.shake = Math.max(0, shakeV - dt);
 
   rebuildGrid();
   if (!G.won){ wide = true; setP(anchor()); spawnLogic(dt); setP(anchor()); eventLogic(dt); wide = false; for (const p of active()){ setP(p); specialTick(dt); } }
@@ -6478,7 +6477,7 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = '90a4163c2c';
+const VER = '4494178c85';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
@@ -6973,6 +6972,7 @@ function openProfiles(){
 let last = performance.now();
 function frame(now){
   let dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (shakeV > 0) shakeV = Math.max(0, shakeV - dt); const hf = MP ? ME : P; if (hf && hf._hurtFlash > 0) hf._hurtFlash = Math.max(0, hf._hurtFlash - dt);
   if (NET) netFrame(dt);
   if (G.state === 'play' && !MP){ if (G.slowmo > 0){ G.slowmo -= dt; dt *= .3; } update(dt); }
   if (G.state === 'cut') updateCut(dt);
