@@ -1055,7 +1055,7 @@ const CH = [
   win:'Fabulous, Sarah! You own the dance floor.',
   song:{bpm:122, root:58, mode:'minor', prog:[0,3,6,5,0,3,6,4], drums:'disco', arp:true, seed:71}},
  {id:'jane', name:'Jane', role:'Psychologist', perkText:'+10% experience', perk:{xp:.1}, world:'The Mushroom Garden', bg:'garden',
-  en:[['🐌','Garden Slug'],['💭','Intrusive Thought'],['🪲','Worry Beetle'],['🌵','Prickly Weed']], mini:['🐌','Giant Snail'], boss:['😤','The Inner Critic'],
+  en:[['🐌','Garden Slug','foe:client','Grumpy Client'],['💭','Intrusive Thought','foe:late','Grumpy Client, Running Late'],['🪲','Worry Beetle','foe:refund','Grumpy Client Who Wants a Refund'],['🌵','Prickly Weed','foe:article','Grumpy Client Who Read One Article']], mini:['🐌','Giant Snail'], boss:['😤','The Inner Critic'],
   w:[{id:'george',name:'George',icon:'dog:george',type:'pet',dog:'george',desc:'Your emotional support border collie herds and bites enemies'}],
   p:[['👂','Active Listening','pickup','"And how does that XP make you feel?"'],['👑','Delusions of Grandeur','area','Your attacks think they are bigger. They are right.'],['🛁','Self-Care Sunday','regen','Bubble bath. Face mask. No emails.'],['💡','Confirmation Bias','xp','You only notice the evidence that you are levelling up.']],
   win:'Well done, Jane! Every worry is soothed and the mushrooms are thriving.',
@@ -1209,6 +1209,7 @@ const ACH = [
   {id:'hardplus', icon:'🔥', name:'Overachiever', d:'Beat any boss on Hard+'},
   {id:'evolve', icon:'✨', name:'Glow Up', d:'Finish a weapon path'},
   {id:'evolve4', icon:'🌟', name:'Living Legend', d:'Get a legendary weapon'},
+  {id:'onetwo', icon:'🏁', name:'One-Two Finish', d:'Run over 44 enemies in one race with Hamilton & Leclerc'},
   {id:'jumper', icon:'🧶', name:'Back of the Line', d:'Get Jayden\u2019s Jumper 5 times in one run'},
   {id:'combo100', icon:'🔗', name:'On a Roll', d:'Reach a 100 combo'},
   {id:'combo300', icon:'⛓️', name:'Unstoppable', d:'Reach a 300 combo'},
@@ -1302,6 +1303,7 @@ function sfx(n){
     case 'ready': [0,4,7,12,16].forEach((s,i) => tone(t + i*.05, mtof(76+s), .1, 'p25', .06, sfxBus)); tone(t + .26, mtof(100), .3, 'sine', .05, sfxBus); break;
     case 'solo': for (let i = 0; i < 16; i++) tone(t + i*.045, mtof(64 + [0,3,5,7,10,12,15,17][(i*3) % 8] + (i > 7 ? 12 : 0)), .06, 'sawtooth', .04, sfxBus); break;
     case 'calm': [0,4,7,11].forEach(s => tone(t, mtof(60+s), 1.2, 'sine', .05, sfxBus)); break;
+    case 'f1': tone(t, 300, .5, 'sawtooth', .05, sfxBus, 620); tone(t, 303, .5, 'square', .02, sfxBus, 626); tone(t + .5, 600, .8, 'sawtooth', .05, sfxBus, 170); noise(t + .3, .6, .06, sfxBus, 1200); tone(t + .18, 320, .5, 'sawtooth', .04, sfxBus, 660); tone(t + .68, 640, .8, 'sawtooth', .04, sfxBus, 180); break;
     case 'cosy': [0,4,7,12].forEach((s,i) => tone(t + i*.08, mtof(65+s), .5, 'triangle', .07, sfxBus)); break;
     case 'laser': tone(t, 1800, .07, 'square', .025, sfxBus, 600); break;
     case 'kick': tone(t, 150, .14, 'triangle', .3, sfxBus, 40); break;
@@ -3062,7 +3064,8 @@ const WTY = {
   turret:{n:'Turret', d:'Stays where you put it and shoots.', s:{dmg:7, cd:6, gap:.62, range:255, life:9}, l:'Shoots faster and further'},
   companion:{n:'Companion', d:'Runs beside you and fights.', s:{dmg:22, cd:.5, speed:290}, l:''},
   wall:{n:'Wall', d:'Blocks the way.', s:{dmg:60, cd:4.5, n:5, life:4}, l:'Longer wall'},
-  jumper:{n:'Special order', d:'', s:{dmg:48, cd:10, radius:102, tick:.3, life:2.4, wear:4}, l:''}
+  jumper:{n:'Special order', d:'', s:{dmg:48, cd:10, radius:102, tick:.3, life:2.4, wear:4}, l:''},
+  f1:{n:'Guest drivers', d:'', s:{dmg:96, cd:9.5, count:1, wide:27, speed:560}, l:''}
 };
 const WFX = {
   burn:{n:'burns', d:'Sets enemies alight.', k:.88}, slow:{n:'slows', d:'Enemies move more slowly.', k:1.08}, stun:{n:'stuns', d:'Stops enemies for a moment.', k:1},
@@ -3071,7 +3074,7 @@ const WFX = {
   heal:{n:'heals', d:'Gives you back a little health.', k:.98}, shield:{n:'shields', d:'Blocks a hit every few seconds.', k:1}, charm:{n:'charms', d:'Enemies fight for you for a moment.', k:1},
   mark:{n:'marks', d:'Marked enemies take more damage from all your weapons.', k:.95}, weaken:{n:'weakens', d:'Enemies hit you less hard.', k:1.08}, coins:{n:'earns coins', d:'Enemies it beats drop extra coins.', k:1.05},
   haste:{n:'recharges', d:'Your other weapons recharge faster.', k:.95}, bounce:{n:'bounces', d:'Ricochets between enemies.', k:.92}, grow:{n:'grows', d:'Gets stronger as the run goes on.', k:.84},
-  echo:{n:'repeats', d:'Everything it does happens twice.', k:.64}, finish:{n:'finishes off', d:'Beats weak enemies in one hit.', k:1}, speed:{n:'speeds you up', d:'You run faster while it works.', k:1.05}, hug:{n:'hugs', d:'Enemies are too cosy to move.', k:1}
+  echo:{n:'repeats', d:'Everything it does happens twice.', k:.64}, finish:{n:'finishes off', d:'Beats weak enemies in one hit.', k:1}, speed:{n:'speeds you up', d:'You run faster while it works.', k:1.05}, hug:{n:'hugs', d:'Enemies are too cosy to move.', k:1}, crush:{n:'runs over', d:'Enemies get squashed flat for a moment.', k:1}
 };
 const WTIER = [1.05, 1.1, 1.32, 1.6, 2.1], WTN = ['Starter', 'Opener', 'Follow-on', 'Path finish', 'Legendary'], WSLOTS = 6;
 const WKIT = {jaydenC0:['millie'], jaydenC1:['millie', 'cape'], jaydenC29:['millie', 'beret'], janeC0:['george'], janeC7:['george', 'rosette'], ellenC0:['daisy'], ellenC2:['daisy', 'chef']};
@@ -3096,6 +3099,12 @@ for (const [ci, art, desc, up] of [
   ['jayden', B_ + ';q! 12 14 11 9 i;f 12 14 11 2 r;t 13 17 d 9TH', 'Jo finally finished it! While Jayden wears it, nothing can hurt him and his hugs hurt a lot. When it wears out, it\u2019s back of the line for the next one.',
     ['Jayden brings Jo a coffee, and Jo adds elbow patches. Bigger hugs, lasts longer, line moves 14% faster', 'Now in extra large. Jayden brings cake. Bigger hugs, lasts longer, line moves 14% faster']]])
   WJJ[ci] = {id:'w-' + ci + 'J0', key:ci + 'J0', ci, cat:'J', i:30, name:'Jayden\u2019s Jumper', ty:'jumper', fx:'hug', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + ci + 'J0', art, col:'#3f6fe0', mv:'', desc, up, ss:ci === 'jayden' ? {dmg:44, cd:14.5, radius:94} : {}}; }
+// two guest drivers, for the two people who never miss a race
+for (const [ci, desc] of [
+  ['jane', 'Lewis Hamilton (44) and Charles Leclerc (16) run the crowd over in Ferrari red Formula 1 cars. Jane is staying calm. Mostly.'],
+  ['andrew', 'Lewis Hamilton (44) and Charles Leclerc (16) run the crowd over in Ferrari red Formula 1 cars. Andrew is on the pit wall, headset on.']])
+  WJJ[ci] = {id:'w-' + ci + 'J0', key:ci + 'J0', ci, cat:'J', i:30, name:'Hamilton & Leclerc', ty:'f1', fx:'crush', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + ci + 'J0', art:'b 3 1 kkk....rrrkww......../rrr..rrrrrwwk......../r.rrrrwwrrrrrrr....../.rkkkrrrrrrrrrkkkr.../.ksskkrrrrRRkksskrrr./.ksskkRRRRRRkksskkRrr/.kkkkkkkkkkkkkkkkkkkk/..kk..........kk.....;b 0 12 kkk....rrrkyy......../rrr..rrrrryyk......../r.rrrrwwrrrrrrr....../.rkkkrrrrrrrrrkkkr.../.ksskkrrrrRRkksskrrr./.ksskkRRRRRRkksskkRrr/.kkkkkkkkkkkkkkkkkkkk/..kk..........kk.....;f 0 21 24 2 w;f 0 21 3 2 r;f 6 21 3 2 r;f 12 21 3 2 r;f 18 21 3 2 r', col:'#e0101c', mv:'', desc, tag:'LIGHTS OUT!', lab:'Guest drivers, in every category',
+    up:['Fresh soft tyres. One extra lap, back on track 14% sooner', 'A perfect pit stop. One extra lap, back on track 14% sooner'], ss:{}};
 const wDef = key => { const m = /^([a-z]+)([ABCJ])(\d+)$/.exec(key); return m[2] === 'J' ? WJJ[m[1]] : WPN[m[1]][m[2]].w[+m[3]]; };
 const catOf = id => { const k = (settings.cat || {})[id]; return CATS.includes(k) ? k : 'A'; };
 const setCat = (id, k) => { settings.cat = Object.assign({}, settings.cat, {[id]:k}); saveAll(); };
@@ -3131,6 +3140,7 @@ function wst(w){
   if (t === 'turret'){ s.gap *= Math.pow(.8, n2) * Math.pow(.86, n3) * P.cdMul * hs; s.range *= 1 + .12 * n2; s.pel = 1 + xp; s.dmg /= Math.pow(1.1, xp); }
   if (t === 'companion'){ s.dmg *= 1 + (P.rb.pet || 0); s.speed *= L >= 2 ? 1.25 : 1; s.splash = ((L >= 4 ? 40 : 0) + (f === 'blast' ? 46 : 0)) * A; if (f === 'pierce') s.splash += 24; }
   if (t === 'wall') s.n += n2 + (f === 'grow' ? 1 : 0);
+  if (t === 'f1') s.wide *= A;
   if (t === 'jumper'){ s.radius *= (1 + .14 * n2) * A; s.wear += .6 * n2; }
   return s;
 }
@@ -3157,6 +3167,7 @@ function wHit(w, e, dmg, dx, dy, kb){
   if (f === 'slow') e.slow = Math.max(e.slow, boss ? .5 : 1.3 + .2 * T);
   else if (f === 'stun'){ if (boss || e.block) e.slow = Math.max(e.slow, .5); else if (G.t - (e.stT || -9) > 1.9){ e.stT = G.t; e.frz = Math.max(e.frz || 0, n ? .6 + .1 * T : .4); e.dz = 1; } }
   else if (f === 'burn'){ e.bn = 2.3; e.bnD = Math.max(e.bnW !== w ? e.bnD || 0 : 0, dmg * (w.s.tick || w.def.ty === 'aura' || w.def.ty === 'orbit' ? .5 : .22)); e.bnO = P; e.bnW = w; }
+  else if (f === 'crush'){ if (boss || e.block) e.slow = Math.max(e.slow, .5); else { e.slow = Math.max(e.slow, 1.4); if (G.t - (e.stT || -9) > 1.9){ e.stT = G.t; e.frz = Math.max(e.frz || 0, n ? .7 : .35); e.dz = 1; e.flat = n ? 1 : 0; } } }
   else if (f === 'hug'){ if (boss || e.block) e.slow = Math.max(e.slow, .6); else if (G.t - (e.stT || -9) > 2.4){ e.stT = G.t; e.frz = Math.max(e.frz || 0, n ? 1.5 : .6); e.dz = 1; } }
   else if (f === 'mark') e.mk = 3.5;
   else if (f === 'weaken') e.wk = 4;
@@ -3190,6 +3201,7 @@ function fireNew(w, dt){
   const s = w.s, d = w.def, t = d.ty; w.t -= dt; if (w.shT > 0) w.shT -= dt; if (w.hp > 0) w.hp -= dt;
   if (t === 'companion') return;
   if (t === 'jumper'){ jjFire(w, dt); return; }
+  if (t === 'f1'){ f1Fire(w, dt); return; }
   if (t === 'orbit'){
     w.ang += s.spin * dt;
     const two = d.fx === 'echo' ? 2 : 1;
@@ -3278,6 +3290,8 @@ function gearTick(dt){
     if (g.k === 'rain'){
       g.t -= dt; if (g.t > 0) continue; g.life = 0; gfx.push({k:'pop', x:g.x, y:g.y, r:g.r, t:.28, m:.28, col:w.def.col}); burst(g.x, g.y, 5, w.def.col);
       query(g.x, g.y, g.r + 30, e => { const dx = e.x - g.x, dy = e.y - g.y; if (dx * dx + dy * dy < Math.pow(g.r + e.r * .5, 2)) wHit(w, e, g.dmg, dx, dy, .6); });
+    } else if (g.k === 'f1'){
+      f1Drive(g, dt);
     } else if (g.k === 'jj'){
       g.t -= dt; if (g.t > 0) continue; g.life = 0; const s = w.s; zones.push({x:g.x, y:g.y, r:g.r, dmg:g.dmg, tick:s.tick, tt:0, life:s.life, max:s.life, w, col:w.def.col, nw:1, jj:1}); burst(g.x, g.y, 16, C.gold); sfx('cosy'); G.shake = Math.max(G.shake, .12);
     } else if (g.k === 'trap'){
@@ -3420,7 +3434,106 @@ function jjTalk(){
     tiny(ctx, m.x, bx + 3 + f, by + (f ? 5 : 3), C.night);
   }
 }
+/* ---------- Hamilton & Leclerc: two red cars race through the crowd ---------- */
+const F1L = { // Jane and Andrew only, on the team radio
+  jane:[['BREATHE IN... AND GO!', 'LIGHTS OUT!'], ['HOW DID THAT LAP FEEL?', 'FAST, PROBABLY'], ['MIND THE MUSHROOMS!', 'TOO LATE'], ['THAT CLIENT WAS EARLY', 'THAT CLIENT IS FLAT'], ['IS THIS EVEN LEGAL?', 'STEWARDS SAY YES'], ["WE DON'T RUN FROM FEELINGS", 'WE RUN THEM OVER'], ['LEWIS! CHARLES! LEFT!', 'YOUR OTHER LEFT!'], ['TIME IS UP. NEXT!', 'THAT WAS 2 SECONDS'], ['BOX, BOX!', 'BOX OF TISSUES?']],
+  andrew:[['LIGHTS OUT!', 'I CAN HEAR IT FROM HERE!'], ['TYRES: GOOD', 'AND HOW ARE YOU?'], ['I ONLY FIXED ONE WIRE', 'WHICH ONE?!'], ['BATTERY AT 100 PERCENT', 'MINE IS AT 4'], ['BOX, BOX!', 'WHICH BOX?'], ['THE DATA SAYS: ZOOM', 'VERY SCIENTIFIC'], ['STEWARDS ARE LOOKING', 'ACT NATURAL'], ['SPEED BUMP AHEAD', 'THAT WAS A RAT'], ['PURPLE SECTOR!', 'IT SUITS YOU']]
+};
+function f1Lane(){ // the busiest strip across the screen; the cars pass on both sides of its middle, so never through you
+  const l = new Array(9).fill(0); let b = null, m = 0;
+  for (const e of enemies){ if (e.dead || Math.abs(e.x - P.x) > P.vw) continue; const dy = e.y - P.y, v = (e.kind === 'boss' ? 14 : e.kind === 'n' ? 1 : 5) + (Math.abs(dy) < 110 && Math.abs(e.x - P.x) < 110 ? .6 : 0); for (let k = -4; k <= 4; k++) if (Math.abs(dy - k * 60) < 30 + e.r) l[k + 4] += v; }
+  for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4]) if (l[k + 4] > m && Math.abs(k * 60) < P.vh - 10){ m = l[k + 4]; b = k; } return b;
+}
+function f1Fire(w, dt){
+  const s = w.s; if (w.T === undefined){ w.T = s.cd; w.t = s.cd * .45; w.n = 0; w.laps = 0; w.dir = -1; }
+  if (!(w.laps > 0)){
+    if (w.t > 0) return; if (f1Lane() === null){ w.t = .2; return; }
+    w.laps = s.count; w.lt = 0; w.rh = 0; const l = F1L[w.def.ci][w.n % 9], o = w.def.ci === 'jane' ? 'andrew' : 'jane';
+    if (w.n < 3 || w.n % 2){ jjSay(w.def.ci, l[0]); jjSay(o, l[1]); } w.n++;
+  }
+  w.t = 0; w.lt -= dt; if (w.lt > 0) return;
+  const k = f1Lane(), y = P.y + (k === null ? w.ln || 0 : k) * 60, D = P.vw + 80; w.ln = k === null ? w.ln || 0 : k; w.dir = -w.dir; w.laps--; w.lt = 1.2; if (!w.laps) w.T = w.t = s.cd;
+  for (let i = 0; i < 2; i++){ const x = P.x - w.dir * (D + (i ? 90 : 0)); gear.push({k:'f1', x, y:y + (i ? 30 : -30), x0:x, d:w.dir, no:(w.n + w.laps + i) % 2 ? 44 : 16, v:s.speed, life:(2 * D + 90) / s.speed, h:s.wide, hit:new Set(), dmg:s.dmg, bp:-9, w}); if (f1M.length < 80) f1M.push({k:'tyre', g:gear[gear.length - 1], t:G.t, e:G.t + (2 * D + 90) / s.speed}); }
+  sfx('f1'); G.shake = Math.max(G.shake, .1);
+}
+function f1Drive(g, dt){
+  g.x += g.d * g.v * dt; const w = g.w;
+  query(g.x, g.y, 100, e => { const dx = e.x - g.x, dy = e.y - g.y; if (g.hit.has(e) || Math.abs(dx) > 56 + e.r * .5 || Math.abs(dy) > g.h + e.r * (e.kind === 'n' ? .5 : .85)) return;
+    g.hit.add(e); const im = e.spr; wHit(w, e, g.dmg, g.d * 30, dy, 1.3); g.bp = G.t; w.rh = (w.rh || 0) + 1; if (w.rh === 44) unlock('onetwo');
+    if (e.dead && e.kind === 'n' && im && im.n && f1M.length < 80) f1M.push({k:'flat', im:im.n, x:e.x, y:e.y + e.r * .9, t:G.t, e:G.t + .9}); });
+}
+/* looks */
+let f1M = []; // tyre marks and flat enemies, looks only
+const F1C = {}; function f1Car(no, f){ // side view, facing right, seen a little from above; the numbers stay readable both ways
+  const key = no + '-' + f; if (F1C[key]) return F1C[key];
+  const draw = fl => { const [c, x] = mk(66, 23), R = penOf(x), r0 = '#ff6a52', r1 = '#ec1420', r2 = '#b40c1a', r3 = '#6c0710', k = '#12121a', k2 = '#2a2c38', k3 = '#4c5062';
+    const DISC = [4, 8, 10, 10, 12, 12, 12, 12, 10, 10, 8, 4], wheel = (X, Y) => { DISC.forEach((n, i) => R(X + 6 - n / 2, Y + i, n, 1, k)); R(X + 3, Y + 1, 5, 1, k3);
+      for (let i = 0; i < 48; i++){ if (i % 24 > 16) continue; const a = i / 48 * TAU + f * 1.05; R(Math.floor(X + 6 + Math.cos(a) * 4.4), Math.floor(Y + 6 + Math.sin(a) * 4.4), 1, 1, '#ff3038'); }
+      R(X + 4, Y + 3, 4, 6, '#565c70'); R(X + 3, Y + 4, 6, 4, '#565c70'); const q = [[4, 4, 7, 7], [6, 3, 5, 8], [7, 4, 4, 7]][f]; R(X + q[0], Y + q[1], 1, 1, '#c4ccda'); R(X + q[2], Y + q[3], 1, 1, '#c4ccda'); R(X + 5, Y + 5, 2, 2, '#e8edf5'); };
+    // far side: wheels, wing post
+    R(15, 9, 9, 8, k2); R(16, 8, 7, 1, k3); R(50, 10, 9, 7, k2); R(51, 9, 7, 1, k3); R(4, 9, 3, 7, k2);
+    // floor and the low front wing
+    R(12, 18, 36, 2, k); R(14, 17, 30, 1, k2); R(52, 19, 13, 2, k); R(53, 18, 11, 1, r2); R(55, 17, 9, 1, r1);
+    // engine cover, chassis, nose
+    p0(x, [[5, 13], [13, 9], [21, 5], [24, 3], [27, 3], [29, 8], [38, 9], [47, 11], [57, 15], [62, 17], [58, 18], [46, 17], [10, 17]], r1);
+    p0(x, [[8, 15], [22, 14], [44, 15], [60, 17], [58, 18], [46, 17], [10, 17]], r2);
+    pxLine(x, 5, 12, 13, 8, r0); pxLine(x, 13, 8, 21, 4, r0); pxLine(x, 39, 9, 47, 11, r0); pxLine(x, 47, 11, 57, 15, r0); R(23, 3, 4, 1, r0);
+    R(25, 4, 3, 3, k); R(24, 4, 1, 3, r2); pxLine(x, 8, 13, 20, 8, '#ffffff'); pxLine(x, 46, 13, 53, 15, '#ffffff'); // air intake, white stripes, no sponsors
+    // side pod with an undercut
+    p0(x, [[21, 10], [36, 10], [41, 13], [40, 16], [34, 18], [19, 18]], r1); R(22, 10, 15, 1, r0); p0(x, [[19, 17], [37, 17], [33, 18], [19, 18]], r2); R(38, 11, 2, 5, k); R(37, 11, 1, 5, r3); R(18, 11, 2, 7, r3);
+    // driver, then the halo in front
+    R(27, 8, 11, 2, k); const H = no === 44 ? ['#ffe03a', '#dc9a08', '#fffbc0', '#7a2ad0'] : ['#f4f6fa', '#b8bece', '#ffffff', '#ec1420'];
+    R(29, 3, 5, 6, H[0]); R(28, 4, 1, 4, H[0]); R(34, 4, 1, 4, H[0]); R(28, 7, 6, 2, H[1]); R(30, 3, 3, 1, H[2]); R(29, 4, 2, 1, H[2]); R(28, 5, 3, 1, H[3]); R(31, 4, 1, 1, H[3]); R(32, 5, 3, 2, '#101018'); R(34, 5, 1, 1, '#8ad8ff');
+    R(26, 8, 10, 1, k3); R(36, 9, 1, 1, k3); R(37, 10, 1, 1, k3); R(27, 7, 1, 1, k3); R(35, 7, 1, 1, k3);
+    // rear wing
+    R(0, 2, 9, 2, k); R(1, 2, 7, 1, k3); R(0, 4, 7, 7, r1); R(0, 4, 7, 1, r0); R(0, 9, 7, 2, r2); R(2, 6, 3, 1, '#ffffff'); R(1, 11, 5, 1, r3);
+    // front wing end plate and suspension
+    pxLine(x, 42, 13, 50, 15, k2); R(62, 14, 3, 6, r1); R(62, 14, 3, 1, r0); R(62, 18, 3, 2, r3);
+    wheel(8, 10); wheel(45, 10);
+    if (!fl){ tiny(x, String(no), 25, 12, r3); tiny(x, String(no), 24, 12, '#ffffff'); }
+    return c; };
+  const n = outline(draw(false)), f0 = flipH(outline(draw(true))), z = f0.getContext('2d'); z.setTransform(1, 0, 0, 1, 0, 0); tiny(z, String(no), 36, 13, '#6c0710'); tiny(z, String(no), 35, 13, '#ffffff');
+  return F1C[key] = {n, f:f0};
+}
+let f1Q = []; const f1Near = g => onScreen(g.x, g.y, 90);
+function f1Low(){ // tyre marks and pancakes on the ground; also lines up the cars for this frame
+  f1Q = gear.filter(g => g.k === 'f1' && g.life > 0 && f1Near(g)).sort((a, b) => a.y - b.y);
+  if (!f1M.length) return; f1M = f1M.filter(m => G.t < m.e + 1.4 && G.t >= m.t);
+  for (const m of f1M){
+    if (m.k === 'tyre'){ const g = m.g, a = clamp(1 - (G.t - m.e) / 1.4, 0, 1), x0 = clamp(sx(g.x0), -4, W + 4), x1 = clamp(sx(g.x - g.d * 40), -4, W + 4), y = sy(g.y); ctx.globalAlpha = .34 * a; ctx.fillStyle = C.night; const l = Math.min(x0, x1), n = Math.abs(x1 - x0); if (n > 0) for (const o of [2, 9]) for (let i = 0; i < 2; i++) ctx.fillRect(l, y + o + i * 2, n, 1); }
+    else { ctx.globalAlpha = clamp((m.e - G.t) / .4, 0, 1); f1Flat(m.im, m.x, m.y, 1); }
+  } ctx.globalAlpha = 1;
+}
+function f1Flat(im, x, y, tr){ // squashed like a pancake, with a tyre track on top
+  const w = Math.round(im.width * 1.25), h = Math.max(4, Math.round(im.height * .3)), X = sx(x) - (w >> 1), Y = sy(y) + 2 - h; if (!onScreen(x, y, 30)) return; ctx.drawImage(im, X, Y, w, h);
+  if (tr){ ctx.fillStyle = 'rgba(20,20,28,.6)'; for (let i = 1; i < w - 1; i += 3) ctx.fillRect(X + i, Y + (h >> 1) + (i % 2), 2, 1); }
+}
+function f1Cars(y){ // the cars that are further back than this
+  while (f1Q.length && f1Q[0].y <= y){
+    const g = f1Q.shift(), c = f1Car(g.no, Math.floor(G.t * 20) % 3), im = g.d > 0 ? c.n : c.f, x = sx(g.x), up = G.t - g.bp < .09 ? 2 : 0, Y = sy(g.y) - 10 - up, h = Math.round(g.h * Z);
+    ctx.globalAlpha = .3; ctx.fillStyle = C.night; ctx.fillRect(x - 30, sy(g.y) + 12, 60, 3); ctx.globalAlpha = 1;
+    for (let i = 0; i < 7; i++){ const q = (vrnd() * 34) | 0; ctx.globalAlpha = .55 - q * .012; ctx.fillStyle = i % 3 ? C.white : '#ff8a7a'; ctx.fillRect(g.d > 0 ? x - 34 - q - 12 : x + 34 + q, sy(g.y) - h + ((i * 2 * h + 4) / 7 | 0) + 2, 12, 1); }
+    ctx.globalAlpha = 1; ctx.drawImage(im, x - 33, Y);
+    for (let i = 0; i < 6; i++){ const q = (vrnd() * 22) | 0; ctx.fillStyle = q < 8 ? '#fff6c0' : q < 15 ? C.gold : C.orange || '#ef7d57'; ctx.fillRect(x - g.d * (24 + q) | 0, sy(g.y) + 11 - ((vrnd() * (2 + q * .3)) | 0), q < 6 ? 2 : 1, 1); } // sparks from the floor
+  }
+}
+function f1Hero(w){ // five start lights fill up while the cars get ready; a flag while they race
+  if (w.T === undefined) return; const x = sx(P.x) + (P.face > 0 ? -29 : 9), y = sy(P.y) - 3, race = w.laps > 0 || w.t > w.T - .9;
+  if (race){ const o = Math.floor(G.t * 8) % 2; ctx.fillStyle = C.night; ctx.fillRect(x + 5, y - 5 - o, 14, 11); ctx.fillRect(x + 4, y - 5, 2, 17); ctx.fillStyle = '#c0c6d2'; ctx.fillRect(x + 5, y - 4, 1, 15); for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++){ ctx.fillStyle = (a + b) % 2 ? '#1a1c2c' : '#ffffff'; ctx.fillRect(x + 6 + a * 3, y - 4 + b * 3 - (a + o) % 2, 3, 3); } return; }
+  const n = Math.min(5, Math.floor(clamp(1 - w.t / w.T, 0, 1) * 6)); ctx.fillStyle = C.night; ctx.fillRect(x - 1, y - 1, 22, 7); ctx.fillStyle = '#2c2e3a'; ctx.fillRect(x, y, 20, 5);
+  for (let i = 0; i < 5; i++){ const on = i < n; ctx.fillStyle = on ? '#ff2a30' : '#4a1a20'; ctx.fillRect(x + 1 + i * 4, y + 1, 2, 3); if (on){ ctx.fillStyle = '#ffb0a0'; ctx.fillRect(x + 1 + i * 4, y + 1, 1, 1); } }
+}
+/* ---------- grumpy clients mutter now and then (looks only) ---------- */
+const GC = {e:null, x:'', t:0, n:0}, GCL = ['THAT WAS ONLY 50 MINUTES!', 'I WAS HERE FIRST!', 'I AM NOT GRUMPY!', 'DO I GET A REFUND?', 'YOUR COUCH IS LUMPY', 'NO, YOU CALM DOWN!', 'ONE STAR!', 'I PARKED MILES AWAY', 'THE WIFI IS SLOW TOO', 'WHO PICKED THIS MUSIC?', 'THESE MAGAZINES ARE OLD', 'I WANT THE MANAGER!', 'THE PLANT IS JUDGING ME', 'THE TISSUES ARE SCRATCHY', 'MY MUM SAID YOU WERE GOOD', 'I READ ONE ARTICLE...', 'CAN WE DO 3 AM?', 'THE COFFEE IS COLD!'];
+function gcTalk(vis){
+  if (G.c.id !== 'jane' && !(MP && players.some(p => p._c.id === 'jane'))) return;
+  if (GC.e && (GC.e.dead || GC.e.flat || G.t > GC.t + 2.2 || G.t < GC.t)){ GC.e = null; GC.n = G.t + 2.5 + vrnd() * 3; }
+  if (!GC.e){ if (G.t < GC.n && GC.n < G.t + 9) return; const l = vis.filter(e => e.gc && !e.dead && onScreen(e.x, e.y, -24) && hyp(e.x - P.x, e.y - P.y) > 50); if (!l.length) return; GC.e = l[(vrnd() * l.length) | 0]; GC.x = GCL[GC.i = ((GC.i === undefined ? (vrnd() * GCL.length) | 0 : GC.i) + 1) % GCL.length]; GC.t = G.t; }
+  const e = GC.e, w = GC.x.length * 4 + 4, x = sx(e.x), bx = clamp(x - w / 2 | 0, 2, W - w - 2), by = Math.max(2, sy(e.y) - 32 - (G.t - GC.t < .12 ? 2 : 0)); if (!onScreen(e.x, e.y, 10)) return;
+  ctx.fillStyle = C.night; ctx.fillRect(bx - 1, by - 1, w + 2, 11); ctx.fillStyle = '#ffd9d0'; ctx.fillRect(bx, by, w, 9); ctx.fillRect(clamp(x - 1, bx + 1, bx + w - 4), by + 9, 3, 2); tiny(ctx, GC.x, bx + 3, by + 2, C.night);
+}
 function addNew(def){
+  if (def.ty === 'f1'){ banner('Lewis and Charles are on the grid!', 2.2); sfx('ready'); return; }
   if (def.ty === 'jumper'){ banner(def.ci === 'jo' ? 'Casting on: Jayden\u2019s Jumper' : 'Jo finally finished it!', 2.2); sfx('cosy'); return; }
   if (def.ty === 'companion') for (let i = def.fx === 'echo' ? 2 : 1; i > 0; i--) pets.push({o:P, w:P.weapons[P.weapons.length - 1], x:P.x - 20 - i * 9, y:P.y + 10, face:1, tgt:null, cd:0, anim:0, bite:0, moving:false});
   if (def.tier === 3){ G.evos++; banner('Path finished: ' + def.name + '!', 2.2); sfx('evolve'); G.shake = .3; burst(P.x, P.y, 40, C.gold); burst(P.x, P.y, 20, C.white); unlock('evolve'); questScan(); }
@@ -3457,6 +3570,7 @@ function drawZoneNew(z){
   const im = wArt(z.w.def.key, z.tr ? 12 : 16); ctx.globalAlpha = (z.tr ? .75 : .95) * k; ctx.drawImage(im, x - im.width / 2 | 0, y - im.height / 2 - (z.tr ? 0 : Math.round(Math.abs(Math.sin(age * 3)) * 2)) | 0); ctx.globalAlpha = 1;
 }
 function drawGearLow(){ // on the ground, behind the enemies
+  f1Low();
   for (const g of gear){
     if (!onScreen(g.x, g.y, 70)) continue; const x = sx(g.x), y = sy(g.y), d = g.w.def;
     if (g.k === 'rain'){ const k = 1 - g.t / g.m; ctx.globalAlpha = .25 + .2 * k; pDisc(ctx, x, y, g.r * Z * (.35 + .65 * k), C.night); ctx.globalAlpha = .55; pRing(ctx, x, y, g.r * Z * (.35 + .65 * k), d.col); ctx.globalAlpha = 1; }
@@ -3494,7 +3608,7 @@ function drawProjNew(p){
   const im = wArt(d.key, 12); if (p.k === 'b' && d.mv !== '>') drawRot(im, p.x, p.y, p.rot); else wMove(w, im, p.x, p.y, Math.atan2(p.vy, p.vx), G.t + p.y * .01);
 }
 function drawHeroNew(w){ // circling things and shields around the hero P
-  const d = w.def, s = w.s; if (d.ty === 'jumper'){ jjHero(w); return; }
+  const d = w.def, s = w.s; if (d.ty === 'jumper'){ jjHero(w); return; } if (d.ty === 'f1'){ f1Hero(w); return; }
   if (d.ty === 'orbit') for (let k = 0; k < (d.fx === 'echo' ? 2 : 1); k++) for (let i = 0; i < s.count; i++){ const a = (k ? -w.ang : w.ang) + i / s.count * TAU, R = s.radius * wBig(w) * (k ? 1.5 : 1), x = P.x + Math.cos(a) * R, y = P.y + Math.sin(a) * R, im = wArt(d.key, 12); if (d.mv === '/') drawRot(im, x, y, a + Math.PI * .75); else if (d.mv === '@') drawRot(im, x, y, a * 2); else if (d.mv === '>') drawRot(im, x, y, a + Math.PI / 2); else drawSprite(im, x, y); }
   if (d.fx === 'shield' && !(w.shT > 0)){ ctx.globalAlpha = .5 + .2 * Math.sin(G.t * 4); pRing(ctx, sx(P.x), sy(P.y), 16, d.col); for (let i = 0; i < 6; i++){ const a = G.t * 1.6 + i * TAU / 6; ctx.fillStyle = C.white; ctx.fillRect(sx(P.x) + Math.round(Math.cos(a) * 16), sy(P.y) + Math.round(Math.sin(a) * 16), 1, 1); } ctx.globalAlpha = 1; }
 }
@@ -3519,7 +3633,7 @@ function treeHTML(id, k, live){ // live: the weapons of the run that is going on
   const W_ = WPN[id][k].w, own = live && ownW(), open = live && wOpen();
   const node = w => { const o = own && own.find(x => x.def === w), nx = open && open.includes(w); return `<button class="wn t${w.tier}${o ? ' own' : nx ? ' next' : ''}" aria-expanded="false"><img class="px" src="${iconURL(w.icon)}" alt=""><span><b>${w.name}</b><small>${o ? 'Yours, level ' + lvShow(o.lvl) : WTY[w.ty].n + ', ' + WFX[w.fx].n}</small><em>${w.desc}</em></span></button>`; };
   const path = p => { const a = W_[1 + p * 7]; return `<div class="wpath">${node(a)}<div class="wbr">${a.kids.map(i => `<div>${node(W_[i])}${W_[i].kids.map(j => node(W_[j])).join('')}</div>`).join('')}</div></div>`; };
-  return `<div class="wtree${live ? ' live' : ''}"><div class="wroot">${node(W_[0])}</div><div class="wdown"></div><div class="wpaths">${[0, 1, 2, 3].map(path).join('')}</div><div class="wdown"></div><div class="wroot">${node(W_[29])}</div>${WJJ[id] ? `<p class="wjj">Special order, in every category</p><div class="wroot">${node(WJJ[id])}</div>` : ''}</div>`;
+  return `<div class="wtree${live ? ' live' : ''}"><div class="wroot">${node(W_[0])}</div><div class="wdown"></div><div class="wpaths">${[0, 1, 2, 3].map(path).join('')}</div><div class="wdown"></div><div class="wroot">${node(W_[29])}</div>${WJJ[id] ? `<p class="wjj">${WJJ[id].lab || 'Special order, in every category'}</p><div class="wroot">${node(WJJ[id])}</div>` : ''}</div>`;
 }
 const treeTap = e => { const b = e.target.closest('.wn'); if (b){ sfx('click'); b.setAttribute('aria-expanded', b.getAttribute('aria-expanded') !== 'true'); } return !!b; };
 function pauseTree(){ const c = WPN[G.c.id][P.cat]; $('pauseW').innerHTML = `<h3>${c.n}: ${ownW().length} of ${WSLOTS} weapons</h3><p class="catnote">Gold outline: yours. Blue outline: can come up next. Finish any path to unlock the legendary.</p>${treeHTML(G.c.id, P.cat, true)}`; $('pause').scrollTop = 0; }
@@ -3535,7 +3649,7 @@ function newWorld(diffKey, endless){
   G.diff = DIFFS[diffKey]; G.diffKey = diffKey; G.endless = endless; G.minute = 0; G.over = null;
   Object.assign(G, {t:0, kills:0, level:1, xp:0, xpNext:xpNeed(1), luAt:0, spawnAcc:0, nextWave:WAVE_EVERY, miniIdx:0, bossSpawned:false, boss:null, won:false, endT:0, bossShot:0,
     evt:null, lastEvt:null, nextEvent:75 + rnd() * 25, slowmo:0, pops:[], wonRun:false, sec:0, gate:null}); shakeV = 0;
-  enemies = []; projs = []; zones = []; rings = []; bolts = []; gems = []; picks = []; bullets = []; nums = []; parts = []; pets = []; hazards = []; gear = []; gfx = []; chN = 0; G.bubble = null; $('bubble').classList.remove('on');
+  enemies = []; projs = []; zones = []; rings = []; bolts = []; gems = []; picks = []; bullets = []; nums = []; parts = []; pets = []; hazards = []; gear = []; gfx = []; f1M = []; GC.e = null; chN = 0; G.bubble = null; $('bubble').classList.remove('on');
 }
 function newHero(id, o){
   const c = CHM[id];
@@ -3597,13 +3711,14 @@ const dmgScale = () => (G.endless ? 1 + G.minute * 0.25 : 1 + G.t / BOSS_T * 1.2
 const spdScale = () => G.endless ? 1 + Math.min(.6, G.minute * 0.03) : 1;
 const miniAt = i => G.endless ? 90 * (i + 1) : MINI_T[i] ?? Infinity;
 function spawnDist(){ return G.vr + 30; }
+const GCK = new Set(['foe:client', 'foe:late', 'foe:refund', 'foe:article']);
 function mkEnemy(tier, x, y, kind){
   const T = TIERS[tier], c = kind === 'boss' ? G.lc : G.c, em = kind === 'boss' ? '' : kind === 'mini' ? c.mini[0] : c.en[tier][c.en[tier].length > 2 && rnd() < .5 ? 2 : 0];
   let e;
   if (kind === 'boss'){ const fr = bossFrames(c.id); e = {hp:26000 * G.diff.boss * rwPush() * kBoss(), sp:52, dmg:28 * G.diff.dmg * rwPush(), r:54, xp:0, frames: fr, spr: fr[0]}; }
   else if (kind === 'mini') e = {hp:320 * hpScale() * kMini(), sp:50, dmg:12 * dmgScale(), r:30, xp:20, spr: emo(em, 17, 2)};
   else e = {hp:T.hp * hpScale(), sp:T.sp * (.9 + rnd() * .2) * spdScale(), dmg:T.dmg * dmgScale(), r:T.r, xp:T.xp, spr: emo(em, Math.round(T.r * 2 * Z * 1.15))};
-  if (kind !== 'boss' && isFoe(em)){ e.frames = foe(em.slice(4), kind === 'mini' ? 2 : 1); e.fo = rnd() * 4; }
+  if (kind !== 'boss' && isFoe(em)){ e.gc = GCK.has(em); e.frames = foe(em.slice(4), kind === 'mini' ? 2 : 1); e.fo = rnd() * 4; }
   Object.assign(e, {x, y, kind: kind || 'n', maxHp: e.hp, kx:0, ky:0, flash:0, hitT:0, slow:0, oh:{}, ph: rnd() * TAU, dead:false});
   enemies.push(e); return e;
 }
@@ -3891,7 +4006,7 @@ function update(dt){
     if (e.dot > 0){ e.dot -= dt; e.dotT = (e.dotT || 0) - dt; if (e.dotT <= 0){ e.dotT = .5; const q = P; if (MP && e.dotO) setP(e.dotO); hurt(e, 9 * spScale(), 0, 0, 0); setP(q); if (e.dead) continue; } }
     if (e.mk > 0) e.mk -= dt; if (e.wk > 0) e.wk -= dt;
     if (e.bn > 0){ e.bn -= dt; e.bnT = (e.bnT || 0) - dt; if (e.bnT <= 0){ e.bnT = .5; const q = P; if (MP) setP(e.bnO); hurt(e, e.bnD, 0, 0, 0); setP(q); if (e.dead) continue; } }
-    if (e.frz > 0){ e.frz -= dt; e.kx = e.ky = 0; if (e.frz <= 0){ e.seat = e.det = e.dz = 0; } continue; }
+    if (e.frz > 0){ e.frz -= dt; e.kx = e.ky = 0; if (e.frz <= 0){ e.seat = e.det = e.dz = e.flat = 0; } continue; }
     if (e.ch > 0){ charmStep(e, dt); continue; }
     if (e.guard && hyp(P.x - e.gx, P.y - e.gy) > 300){ const hx = e.gx - e.x, hy = e.gy - e.y, hd = Math.hypot(hx, hy); if (hd > 3){ const m = Math.min(hd, 70 * dt); e.x += hx / hd * m; e.y += hy / hd * m; } e.kx = e.ky = 0; continue; }
     const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1;
@@ -4843,6 +4958,10 @@ function person(look, w, h, ox, oy, extra, before){
   return [0, 1, 2].map(f => { const [c, x] = mk(w, h), R = penOf(x), u = f ? 1 : 0; if (before) before(R, x, f, u); x.drawImage(charSprite(look, f), ox, oy); if (extra) extra(R, x, f, u); return c; });
 }
 const LK = {
+  client:{hair:'short', hc:['#8a8f9c','#b4bac8','#5e6472'], recede:true, face:'frown', brows:true, top:'jacket', shirt:'#c8862a', shirt2:'#9a6018', collar:'#f4efe2', zip:'#7a4a10', legs:'jeans', pants:'#5a4a3a', pants2:'#463828', shoes:'#2a1a10'},
+  late:{hair:'long', hc:['#b8482a','#e07040','#8a2e18'], face:'frown', brows:true, top:'suit', shirt:'#8a3a8a', shirt2:'#682868', tie:'#f4efe2', legs:'skinny', pants:'#3a3448', pants2:'#2a2638', shoes:'#d4314a'},
+  refund:{hair:'bob', hc:['#e8d8b0','#fff4d4','#b8a47a'], face:'frown', brows:true, top:'gown', longSkirt:true, dress:'#2f8a6a', dress2:'#1e6450', trim:'#ffc94d', shoes:'#1a1418'},
+  article:{hair:'short', hc:['#2a1a10','#4a3020','#1a100a'], fringe:'neat', face:'frown', brows:true, top:'polo', shirt:'#4a9ad8', shirt2:'#2f72b0', collar:'#ffffff', legs:'jeans', pants:'#c8b48a', pants2:'#a8946a', shoes:'#6a4a2a'},
   neighbour:{hair:'short', hc:['#8a8f9c','#b4bac8','#666b78'], recede:true, face:'frown', brows:true, top:'jacket', shirt:'#7a5aa8', shirt2:'#5e4488', collar:'#f4efe2', zip:'#c8b0e8', legs:'jeans', pants:'#94a0b4', pants2:'#7a869c', shoes:'#e07aa0'},
   curlers:{hair:'bob', hc:['#c86a3a','#e89a5a','#9a4a24'], face:'frown', brows:true, top:'gown', longSkirt:true, dress:'#58b8a8', dress2:'#3a8a80', trim:'#f4efe2', shoes:'#f26fb4'},
   lawyer:{hair:'short', hc:['#4a2e1a','#6a4428','#33200f'], fringe:'neat', glasses:true, face:'frown', brows:true, top:'suit', shirt:'#3a4a78', shirt2:'#2a3658', tie:'#d4314a', legs:'jeans', pants:'#2f3c62', pants2:'#242e4c', shoes:'#1a1418'},
@@ -4853,7 +4972,15 @@ const RAB = {
   a:['......ww..ww..','......wp..wp..','......wpw.wp..','......wwwwww..','..www.wwwwwww.','.wwwwwwwkwkww.','wwwwwwwwrwrwwn','cwwwwwwwwwwww.','cwwwwwwwwwttw.','.wwwwwwwwwtt..','.dwwdwwwwww...','.ddd..dd.dd...'],
   b:['....ww........','....wpww......','.....wpwwww...','......wwwwww..','.wwwwwwwkwkww.','cwwwwwwwrwrwwn','cwwwwwwwwwwww.','.wwwwwwwwwttw.','.dwwwwwwwwtt..','dddwww..wwww..','dd.........dd.','..............']};
 const rabbit = col => ['a', 'b'].map(k => fromMap(RAB[k], col));
+const huff = (R, x, y, f) => { const o = f === 2 ? 1 : 0; R(x + 1, y + o, 5, 2, '#5a6078'); R(x, y + 1 + o, 8, 2, '#5a6078'); R(x + 3, y - 1 + o, 3, 1, '#7a82a0'); R(x + 1, y + o, 2, 1, '#7a82a0'); R(x, y + 2 + o, 8, 1, '#3a3e54'); if (f === 1){ R(x + 4, y + 3, 2, 1, '#ffd94a'); R(x + 3, y + 4, 2, 1, '#ffd94a'); R(x + 3, y + 5, 1, 1, '#ffd94a'); } }; // a small private rain cloud
+const grump = (R, X, Y, ink) => { R(X + 7, Y + 4, 4, 1, SK.s); R(X + 7, Y + 5, 1, 1, SK.s); R(X + 10, Y + 5, 1, 1, SK.s); for (const [a, b] of [[6, 3], [7, 4], [8, 5], [11, 3], [10, 4], [9, 5]]) R(X + a, Y + b, 1, 1, ink); R(X + 8, Y + 8, 2, 1, '#7a2020'); R(X + 7, Y + 9, 1, 1, '#7a2020'); R(X + 10, Y + 9, 1, 1, '#7a2020'); R(X + 5, Y + 7, 1, 2, '#ff7a6a'); R(X + 11, Y + 7, 1, 2, '#ff7a6a'); };
+const vein = (R, x, y) => { R(x, y, 1, 2, '#ff2a3a'); R(x - 1, y + 1, 2, 1, '#ff2a3a'); R(x + 2, y, 1, 2, '#ff2a3a'); R(x + 2, y + 1, 2, 1, '#ff2a3a'); R(x, y + 3, 1, 1, '#ff2a3a'); R(x - 1, y + 3, 2, 1, '#ff2a3a'); R(x + 2, y + 3, 2, 1, '#ff2a3a'); };
 const FOE = {
+  // Jane: grumpy clients. Arms crossed, running late, wanting a refund, and an expert since breakfast
+  client:() => person(LK.client, 17, 29, 0, 6, (R, x, f, u) => { huff(R, 4, 1, f); grump(R, 0, 6 + u, '#3a3e4c'); const y = 17 + u; R(3, y, 10, 4, '#7a4a10'); R(4, y, 8, 2, '#e8a444'); R(3, y + 1, 2, 2, '#e8a444'); R(5, y + 2, 7, 1, '#c8862a'); R(11, y + 1, 2, 2, '#c8862a'); R(11, y - 1, 2, 2, SK.s); R(4, y + 2, 2, 2, SK.s); }),
+  late:() => person(LK.late, 23, 25, 2, 2, (R, x, f, u) => { const s = f === 2 ? 1 : 0; grump(R, 2, 2 + u, '#5a1e10'); vein(R, 15, 1 + s); R(14, 13 + u, 3, 1, '#8a3a8a'); R(16, 12 + u, 2, 2, SK.s); R(16, 7 + u, 5, 6, '#1a1c2c'); R(17, 8 + u, 3, 4, '#73eff7'); R(18, 9 + u, 1, 2, '#ffffff'); R(0, 17 + s, 7, 5, '#7a4a2a'); R(0, 17 + s, 7, 1, '#a8703c'); R(2, 16 + s, 3, 1, '#4a2a14'); R(3, 19 + s, 1, 1, C.gold); R(1, 5 + u, 1, 2, '#73d0f7'); R(0, 8 + u, 1, 2, '#73d0f7'); }),
+  refund:() => person(LK.refund, 30, 27, 0, 3, (R, x, f, u) => { const s = f === 2 ? 1 : 0; grump(R, 0, 3 + u, '#7a6030'); vein(R, 13, s); R(11, 14 + u, 2, 2, SK.s); R(12, 7 + s, 17, 14, '#fffdf4'); R(28, 7 + s, 1, 14, '#d0c8b4'); for (let i = 0; i < 17; i += 2) R(12 + i, 21 + s, 1, 1, '#fffdf4'); words(x, 'BILL', 13, 8 + s, '#d4314a', '#fffdf4'); R(14, 15 + s, 6, 1, '#94a0b4'); R(24, 15 + s, 3, 1, '#94a0b4'); R(14, 17 + s, 5, 1, '#94a0b4'); R(24, 17 + s, 3, 1, '#94a0b4'); pxLine(x, 14, 19 + s, 26, 14 + s, '#ff2a3a'); pxLine(x, 14, 20 + s, 26, 15 + s, '#ff2a3a'); }),
+  article:() => person(LK.article, 25, 28, 0, 5, (R, x, f, u) => { const s = f === 2 ? 1 : 0; huff(R, 4, 1, f); grump(R, 0, 5 + u, '#1a100a'); R(12, 15 + u, 2, 2, SK.s); R(12, 12 + s, 12, 11, '#f4efe2'); R(18, 12 + s, 1, 11, '#c8c0ac'); R(23, 12 + s, 1, 11, '#d8d0bc'); R(13, 13 + s, 10, 2, '#1a1c2c'); R(14, 16 + s, 3, 3, '#ff8a3c'); R(14, 20 + s, 3, 1, '#94a0b4'); R(20, 16 + s, 2, 1, '#94a0b4'); R(20, 18 + s, 2, 1, '#94a0b4'); R(20, 20 + s, 2, 1, '#94a0b4'); R(12, 22 + s, 12, 1, '#b8b09c'); }),
   // Nick: annoyed neighbours, the Greens and rabbits
   neighbour:() => person(LK.neighbour, 21, 24, 0, 1, (R, x, f, u) => { R(12, 10 + u, 1, 3, '#7a5aa8'); R(13, 8 + u, 1, 3, '#7a5aa8'); R(13, 6 + u, 2, 2, SK.s); const s = f === 2 ? 1 : 0; pxLine(x, 11 + s, 5 + u, 19 + s, 1 + u, '#d8dde6'); pxLine(x, 11 + s, 6 + u, 19 + s, 2 + u, '#f4efe2'); pxLine(x, 12 + s, 7 + u, 20, 3 + u, '#b4bccc'); }),
   curlers:() => person(LK.curlers, 21, 25, 0, 2, (R, x, f, u) => { for (const [a, b] of [[3, 1], [6, 0], [9, 0], [11, 1], [2, 4], [12, 4]]){ R(a, b + u, 2, 2, '#f26fb4'); R(a, b + u, 1, 1, '#ffc0dc'); } R(13, 13 + u, 1, 3, SK.s); R(13, 7 + u, 3, 7, '#d9a066'); R(13, 7 + u, 1, 7, '#f0c890'); R(14, 5 + u, 1, 2, '#8a5a30'); R(14, 14 + u, 1, 2, '#8a5a30'); }),
@@ -5327,14 +5454,14 @@ function renderLU(lock){
   const nW = ownW().length; $('luCards').innerHTML = `<p class="ws">${nW < WSLOTS ? nW + ' of ' + WSLOTS + ' weapon slots used' : 'All ' + WSLOTS + ' weapon slots are full'}</p>` + luChoices.map((ch, i) => {
     let icon, name, tag, desc, cls = '';
     if (ch.k === 'w'){
-      const d = ch.def, nw = ch.lvl === 1; icon = iconURL(d.icon); name = d.name; tag = !nw ? lvTag(lvShow(ch.lvl), 3) : d.up ? 'AT LAST!' : d.tier === 4 ? 'LEGENDARY' : 'NEW'; desc = wdesc(d, ch.lvl); if (nw && d.tier === 4) cls = ' class="evo"';
+      const d = ch.def, nw = ch.lvl === 1; icon = iconURL(d.icon); name = d.name; tag = !nw ? lvTag(lvShow(ch.lvl), 3) : d.up ? d.tag || 'AT LAST!' : d.tier === 4 ? 'LEGENDARY' : 'NEW'; desc = wdesc(d, ch.lvl); if (nw && d.tier === 4) cls = ' class="evo"';
       const l = nw && ownW().length < WSLOTS - 1 ? wLeads(d) : ''; if (l) desc += `</p><p class="ld">${l}`;
     }
     else if (ch.k === 'p'){ icon = iconURL(ch.ic); name = ch.name; tag = ch.lvl === 1 ? 'NEW' : lvTag(ch.lvl, PASS[ch.t].max); desc = PASS[ch.t].d + (ch.joke ? '. ' + ch.joke : ''); }
     else if (ch.k === 'pow'){ icon = iconURL('💪'); name = 'Extra Practice'; tag = 'Boost'; desc = '+15% damage for every weapon'; }
     else if (ch.k === 'tea'){ icon = iconURL('pass:tea'); name = 'Cup of Tea'; tag = 'Heal'; desc = 'Restore 80 health'; }
     else { icon = iconURL('pass:meal'); name = 'Hearty Meal'; tag = 'Boost'; desc = '+25 max health'; }
-    return `<button data-i="${i}"${cls}${lock ? ' disabled' : ''}><img class="px" src="${icon}" alt=""><div><b>${name}</b><span class="t${tag === 'NEW' || tag === 'LEGENDARY' || tag === 'AT LAST!' ? '' : ' lv'}">${tag}</span><p>${desc}</p></div></button>`;
+    return `<button data-i="${i}"${cls}${lock ? ' disabled' : ''}><img class="px" src="${icon}" alt=""><div><b>${name}</b><span class="t${tag === 'NEW' || tag === 'LEGENDARY' || tag === 'AT LAST!' || tag === 'LIGHTS OUT!' ? '' : ' lv'}">${tag}</span><p>${desc}</p></div></button>`;
   }).join('');
   $('luReroll').hidden = G.rerolls <= 0;
   $('luReroll').textContent = '🎲 Reroll (' + G.rerolls + ' left)';
@@ -5515,7 +5642,7 @@ function render(){
   // enemies (sorted by y)
   const vis = enemies.filter(e => onScreen(e.x, e.y, e.r * Z + 30)).sort((a, b) => a.y - b.y);
   for (const e of vis){
-    if (e.frames && !(e.frz > 0)) e.spr = e.frames[e.frames.length === 3 ? (e.sp > 0 ? [1,0,2,0][Math.floor(G.t * 6 + (e.fo || 0)) % 4] : 0) : Math.floor(G.t * (e.kind === 'boss' ? 10 : 5) + (e.fo || 0)) % e.frames.length];
+    f1Cars(e.y); if (e.frames && !(e.frz > 0)) e.spr = e.frames[e.frames.length === 3 ? (e.sp > 0 ? [1,0,2,0][Math.floor(G.t * 6 + (e.fo || 0)) % 4] : 0) : Math.floor(G.t * (e.kind === 'boss' ? 10 : 5) + (e.fo || 0)) % e.frames.length];
     const left = P.x < e.x, img = e.flash > 0 ? (left ? e.spr.w : e.spr.wf) : (left ? e.spr.n : e.spr.f);
     const bob = Math.sin(e.ph) > 0 ? 1 : 0;
     shadow(e.x, e.y + e.r * .9, Math.max(3, e.r * Z * .7 | 0));
@@ -5525,7 +5652,7 @@ function render(){
     }
     if (e.frz > 0 && e.seat){ const ch = emo('🪑', 10).n; ctx.drawImage(ch, sx(e.x) - ch.width/2 | 0, sy(e.y) - 2 | 0); }
     if (e.frz > 0 && e.det){ const px = sx(e.x), py = sy(e.y) + (img.height/2 | 0); ctx.fillStyle = C.night; ctx.fillRect(px - 9, py - 1, 18, 5); ctx.fillStyle = '#a8743c'; ctx.fillRect(px - 8, py, 16, 2); ctx.fillRect(px - 7, py + 2, 2, 2); ctx.fillRect(px + 5, py + 2, 2, 2); }
-    ctx.drawImage(img, sx(e.x) - img.width/2 | 0, (e.frames && e.kind === 'n' ? sy(e.y + e.r * .9) + 2 - img.height : sy(e.y) - img.height/2) - (e.frz > 0 ? 0 : bob) | 0);
+    if (e.frz > 0 && e.flat) f1Flat(img, e.x, e.y + e.r * .9, 1); else ctx.drawImage(img, sx(e.x) - img.width/2 | 0, (e.frames && e.kind === 'n' ? sy(e.y + e.r * .9) + 2 - img.height : sy(e.y) - img.height/2) - (e.frz > 0 ? 0 : bob) | 0);
     if (e.frz > 0 && e.det && Math.floor(G.t * 2) % 2){ const n = emo('📝', 7).n; ctx.drawImage(n, sx(e.x) + 3, sy(e.y) - img.height/2 - 6 | 0); }
     drawStatus(e, img);
     if (e.kind === 'boss') G.bubbleAt = [sx(e.x), sy(e.y) - img.height/2 - 4];
@@ -5543,7 +5670,7 @@ function render(){
     if (p.bite > .08){ ctx.fillStyle = C.white; const bx = sx(p.x) + p.face * 9, by = sy(p.y) - 6; ctx.fillRect(bx, by, 1, 2); ctx.fillRect(bx + p.face * 2, by - 1, 1, 2); ctx.fillRect(bx + p.face * 4, by, 1, 2); }
   }
   // heroes, back to front, your own on top
-  eachHero(drawHero, true);
+  f1Cars(G.cy - 2); eachHero(drawHero, true); f1Cars(1e9);
   const fx = G.fx;
   drawRewardZones(); eachHero(() => { if (!P.out) drawRewardFx(); });
   // projectiles
@@ -5581,7 +5708,7 @@ function render(){
   for (const p of parts){ ctx.fillStyle = p.c; ctx.globalAlpha = 1 - p.t / p.life; ctx.fillRect(sx(p.x), sy(p.y), 1, 1); } ctx.globalAlpha = 1;
   for (const n of nums) drawNum(n);
   if (MP) drawTags();
-  jjTalk();
+  gcTalk(vis); jjTalk();
   if (G.evt){ const col = G.evt.k === 'rush' ? C.red : G.evt.k === 'calm' ? C.sky : C.pink; ctx.globalAlpha = .45 + .25 * Math.sin(G.t * (G.evt.k === 'rush' ? 10 : 4)); ctx.fillStyle = col; ctx.fillRect(0, 0, W, 2); ctx.fillRect(0, H - 2, W, 2); ctx.fillRect(0, 0, 2, H); ctx.fillRect(W - 2, 0, 2, H); ctx.globalAlpha = 1; }
   if (G.evt && G.evt.k === 'party' && rnd() < .3) parts.push({x: G.cx + (rnd() - .5) * W / Z, y: G.cy - H / Z / 2, vx: (rnd() - .5) * 40, vy: 120 + rnd() * 80, t: 0, life: 1.2, c: [C.pink, C.gold, C.cyan, C.lime][(rnd() * 4) | 0]});
   // hurt flash
@@ -6842,7 +6969,7 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = 'e1cf6008d7';
+const VER = 'a0e51273cf';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
