@@ -1209,7 +1209,7 @@ const ACH = [
   {id:'hardplus', icon:'🔥', name:'Overachiever', d:'Beat any boss on Hard+'},
   {id:'evolve', icon:'✨', name:'Glow Up', d:'Finish a weapon path'},
   {id:'evolve4', icon:'🌟', name:'Living Legend', d:'Get a legendary weapon'},
-  {id:'onetwo', icon:'🏁', name:'One-Two Finish', d:'Run over 44 enemies in one race with Hamilton & Leclerc'},
+  {id:'onetwo', icon:'🏁', name:'One-Two Finish', d:'Run over 44 enemies in one race with Hamilton & Leclerc or Norris & Piastri'},
   {id:'jumper', icon:'🧶', name:'Back of the Line', d:'Get Jayden\u2019s Jumper 5 times in one run'},
   {id:'combo100', icon:'🔗', name:'On a Roll', d:'Reach a 100 combo'},
   {id:'combo300', icon:'⛓️', name:'Unstoppable', d:'Reach a 300 combo'},
@@ -1272,7 +1272,7 @@ function noise(t, dur, vol, bus, hp){
 const sfxLast = {};
 function sfx(n){
   if (hush() || !ac || !settings.sound) return;
-  const t = ac.currentTime, gap = {shot:.07, hit:.05, gem:.035, bark:.28, zap:.12}[n] || 0;
+  const t = ac.currentTime, gap = {shot:.07, hit:.05, gem:.035, bark:.28, zap:.12, gun:.09}[n] || 0;
   if (gap && t - (sfxLast[n] || 0) < gap) return; sfxLast[n] = t;
   switch(n){
     case 'shot': tone(t, 880, .05, 'p25', .05, sfxBus, 440); break;
@@ -1304,6 +1304,10 @@ function sfx(n){
     case 'solo': for (let i = 0; i < 16; i++) tone(t + i*.045, mtof(64 + [0,3,5,7,10,12,15,17][(i*3) % 8] + (i > 7 ? 12 : 0)), .06, 'sawtooth', .04, sfxBus); break;
     case 'calm': [0,4,7,11].forEach(s => tone(t, mtof(60+s), 1.2, 'sine', .05, sfxBus)); break;
     case 'f1': tone(t, 300, .5, 'sawtooth', .05, sfxBus, 620); tone(t, 303, .5, 'square', .02, sfxBus, 626); tone(t + .5, 600, .8, 'sawtooth', .05, sfxBus, 170); noise(t + .3, .6, .06, sfxBus, 1200); tone(t + .18, 320, .5, 'sawtooth', .04, sfxBus, 660); tone(t + .68, 640, .8, 'sawtooth', .04, sfxBus, 180); break;
+    case 'gun': tone(t, 420, .11, 'sawtooth', .035, sfxBus, 900); noise(t, .08, .04, sfxBus, 3500); break;
+    case 'cork': tone(t, 300, .07, 'triangle', .25, sfxBus, 900); noise(t + .04, .5, .07, sfxBus, 4000); break;
+    case 'fizz': noise(t, .2, .035, sfxBus, 5000); break;
+    case 'siren': [0, .3, .6, .9].forEach((d, i) => tone(t + d, i % 2 ? 660 : 880, .28, 'triangle', .07, sfxBus)); break;
     case 'cosy': [0,4,7,12].forEach((s,i) => tone(t + i*.08, mtof(65+s), .5, 'triangle', .07, sfxBus)); break;
     case 'laser': tone(t, 1800, .07, 'square', .025, sfxBus, 600); break;
     case 'kick': tone(t, 150, .14, 'triangle', .3, sfxBus, 40); break;
@@ -2268,7 +2272,7 @@ function commitMeta(){
 }
 
 /* smooth movement between steps, and no waiting for your own hero */
-const smooth = () => [players, enemies, projs, bullets, gems, picks, pets];
+const smooth = () => [players, enemies, projs, bullets, gems, picks, pets, gear];
 function markPrev(){ for (const l of smooth()) for (const e of l){ e.lx = e.x; e.ly = e.y; } for (const p of players) for (const w of p.weapons) if (w.b){ w.b.lx = w.b.x; w.b.ly = w.b.y; } }
 function coopRender(alpha){
   const ents = []; for (const l of smooth()) for (const e of l) ents.push(e); for (const p of players) for (const w of p.weapons) if (w.b) ents.push(w.b);
@@ -3065,7 +3069,9 @@ const WTY = {
   companion:{n:'Companion', d:'Runs beside you and fights.', s:{dmg:22, cd:.5, speed:290}, l:''},
   wall:{n:'Wall', d:'Blocks the way.', s:{dmg:60, cd:4.5, n:5, life:4}, l:'Longer wall'},
   jumper:{n:'Special order', d:'', s:{dmg:48, cd:10, radius:102, tick:.3, life:2.4, wear:4}, l:''},
-  f1:{n:'Guest drivers', d:'', s:{dmg:96, cd:9.5, count:1, wide:27, speed:560}, l:''}
+  f1:{n:'Guest drivers', d:'', s:{dmg:96, cd:9.5, count:1, wide:27, speed:560, spray:215}, l:''},
+  pit:{n:'Pit crew', d:'', s:{dmg:23, cd:11, count:4, radius:200, reach:32, life:2.8, speed:340}, l:''},
+  sc:{n:'Safety car', d:'', s:{dmg:92, cd:12.5, queue:12, reach:58, life:5}, l:''}
 };
 const WFX = {
   burn:{n:'burns', d:'Sets enemies alight.', k:.88}, slow:{n:'slows', d:'Enemies move more slowly.', k:1.08}, stun:{n:'stuns', d:'Stops enemies for a moment.', k:1},
@@ -3091,21 +3097,36 @@ for (const id in WRAW){
     for (const w of W_.w) for (const k of w.kids) W_.w[k].par = w.i;
   });
 }
-const WJJ = {}; // one extra weapon in every category, for two people only
+const WJJ = {}; // extra weapons in every category, for a few people only
 { const B_ = 'l! 6 6 3 15 5 b;l! 17 6 20 15 5 b;q! 1 15 5 3 y;q! 18 15 5 3 y;q! 6 3 12 17 b;e! 11.5 3 3 1.6 n;f 6 18 12 2 y;d y 6 7 7 6 8 7 9 6 10 7 11 6 12 7 13 6 14 7 15 6 16 7 17 6;b 9 9 .wwww/...w./...w./w..w./.ww..';
 for (const [ci, art, desc, up] of [
   ['jo', B_ + ';l 1 1 9 5 1 s;l 22 1 14 5 1 s;d r 1 0 0 1 22 0 23 1;o! 19 19 3.6 r;c 19 19 2 200 330 1 r+;l 15 21 12 22 1 r', 'Jo has been knitting this one for a very long time. Each finished jumper lands on the biggest crowd and hugs them flat. Then Jayden asks for another.',
     ['Jo finds the other sleeve and mutes Jayden\u2019s messages. Bigger jumper, knits 14% faster', 'Jayden \u201clikes it roomy\u201d. The good needles were in the couch. Bigger jumper, knits 14% faster']],
   ['jayden', B_ + ';q! 12 14 11 9 i;f 12 14 11 2 r;t 13 17 d 9TH', 'Jo finally finished it! While Jayden wears it, nothing can hurt him and his hugs hurt a lot. When it wears out, it\u2019s back of the line for the next one.',
     ['Jayden brings Jo a coffee, and Jo adds elbow patches. Bigger hugs, lasts longer, line moves 14% faster', 'Now in extra large. Jayden brings cake. Bigger hugs, lasts longer, line moves 14% faster']]])
-  WJJ[ci] = {id:'w-' + ci + 'J0', key:ci + 'J0', ci, cat:'J', i:30, name:'Jayden\u2019s Jumper', ty:'jumper', fx:'hug', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + ci + 'J0', art, col:'#3f6fe0', mv:'', desc, up, ss:ci === 'jayden' ? {dmg:44, cd:14.5, radius:94} : {}}; }
-// two guest drivers, for the two people who never miss a race
-for (const [ci, desc] of [
-  ['jane', 'Lewis Hamilton (44) and Charles Leclerc (16) run the crowd over in Ferrari red Formula 1 cars. Jane is staying calm. Mostly.'],
-  ['andrew', 'Lewis Hamilton (44) and Charles Leclerc (16) run the crowd over in Ferrari red Formula 1 cars. Andrew is on the pit wall, headset on.']])
-  WJJ[ci] = {id:'w-' + ci + 'J0', key:ci + 'J0', ci, cat:'J', i:30, name:'Hamilton & Leclerc', ty:'f1', fx:'crush', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + ci + 'J0', art:'b 3 1 kkk....rrrkww......../rrr..rrrrrwwk......../r.rrrrwwrrrrrrr....../.rkkkrrrrrrrrrkkkr.../.ksskkrrrrRRkksskrrr./.ksskkRRRRRRkksskkRrr/.kkkkkkkkkkkkkkkkkkkk/..kk..........kk.....;b 0 12 kkk....rrrkyy......../rrr..rrrrryyk......../r.rrrrwwrrrrrrr....../.rkkkrrrrrrrrrkkkr.../.ksskkrrrrRRkksskrrr./.ksskkRRRRRRkksskkRrr/.kkkkkkkkkkkkkkkkkkkk/..kk..........kk.....;f 0 21 24 2 w;f 0 21 3 2 r;f 6 21 3 2 r;f 12 21 3 2 r;f 18 21 3 2 r', col:'#e0101c', mv:'', desc, tag:'LIGHTS OUT!', lab:'Guest drivers, in every category',
-    up:['Fresh soft tyres. One extra lap, back on track 14% sooner', 'A perfect pit stop. One extra lap, back on track 14% sooner'], ss:{}};
-const wDef = key => { const m = /^([a-z]+)([ABCJ])(\d+)$/.exec(key); return m[2] === 'J' ? WJJ[m[1]] : WPN[m[1]][m[2]].w[+m[3]]; };
+  WJJ[ci] = [{id:'w-' + ci + 'J0', key:ci + 'J0', ci, cat:'J', i:30, name:'Jayden\u2019s Jumper', ty:'jumper', fx:'hug', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + ci + 'J0', art, col:'#3f6fe0', mv:'', desc, up, ss:ci === 'jayden' ? {dmg:44, cd:14.5, radius:94} : {}}]; }
+// race weekend: Ferrari for Jane and Andrew, McLaren for Jayden
+const F1TEAM = {
+  ferrari:{who:'Lewis and Charles', name:'Hamilton & Leclerc', no:[44, 16], c:'r', col:'#e0101c', lab:'Race weekend, in every category', p:['#ff6a52', '#ec1420', '#b40c1a', '#6c0710'], suit:['#ec1420', '#a80c18', '#ffffff']},
+  mclaren:{who:'Lando and Oscar', name:'Norris & Piastri', no:[4, 81], c:'o', col:'#ff8000', lab:'McLaren race weekend, in every category', p:['#ffb050', '#ff8000', '#cc5a00', '#6a2c00'], suit:['#ff8000', '#c45600', '#20222c']}
+};
+const f1T = d => F1TEAM[d.team], F1HELM = {44:['#ffe03a', '#dc9a08', '#fffbc0', '#7a2ad0'], 16:['#f4f6fa', '#b8bece', '#ffffff', '#ec1420'], 4:['#d8f830', '#98b810', '#f8ffc0', '#2050d8'], 81:['#2a6ae0', '#1a3f98', '#8ab8ff', '#ff8000']};
+{ const CAR = 'b 3 1 kkk....rrrkww......../rrr..rrrrrwwk......../r.rrrrwwrrrrrrr....../.rkkkrrrrrrrrrkkkr.../.ksskkrrrrRRkksskrrr./.ksskkRRRRRRkksskkRrr/.kkkkkkkkkkkkkkkkkkkk/..kk..........kk.....;b 0 12 kkk....rrrkyy......../rrr..rrrrryyk......../r.rrrrwwrrrrrrr....../.rkkkrrrrrrrrrkkkr.../.ksskkrrrrRRkksskrrr./.ksskkRRRRRRkksskkRrr/.kkkkkkkkkkkkkkkkkkkk/..kk..........kk.....;f 0 21 24 2 w;f 0 21 3 2 r;f 6 21 3 2 r;f 12 21 3 2 r;f 18 21 3 2 r';
+const RACE = {
+  f1:{fx:'crush', tag:'LIGHTS OUT!', art:c => CAR.replace(/r/g, c).replace(/R/g, c.toUpperCase()), up:['Fresh soft tyres. One extra lap, back on track 14% sooner', 'Podium finish! After every race the drivers spray champagne, which pushes enemies back and makes them slip. One extra lap, back on track 14% sooner']},
+  pit:{fx:'push', tag:'BOX, BOX!', art:c => `WHEEL 7 15 7;n 7 15 4.6 1 ${c};o_ 7 15 1 y;q! 13 3 9 5 ${c};q! 9 4 4 3 s;q! 17 8 4 7 k;f 14 4 6 1 ${c}+;d y 17 15 18 15 19 15;l 1 3 5 3 1 w;l 2 5 6 5 1 w`, up:['One more mechanic, and new batteries in the wheel guns. Pit stop comes round 14% sooner', 'One more mechanic, and a world record: 1.8 seconds. Pit stop comes round 14% sooner']},
+  sc:{fx:'crush', tag:'SAFETY CAR!', art:c => `p! ${c} 1 13 4 10 8 9 11 5 17 5 20 10 23 12 23 17 1 17;p_ u 10 9 12 6 13 6 13 9;p_ u 15 9 15 6 17 6 19 9;q! 10 2 8 3 k;f 11 3 2 1 y;f 15 3 2 1 o;f 2 14 21 1 w;WHEEL 6 17 3;WHEEL 18 17 3;d y 23 13;l 13 0 14 0 1 y;d y 7 1 8 2 20 1 19 2`, up:['The queue holds 4 more, and the safety car comes back 14% sooner', 'The queue holds another 4, and the safety car comes back 14% sooner']}
+};
+const add = (ci, team, ty, name, desc) => { const l = WJJ[ci] || (WJJ[ci] = []), R = RACE[ty], T = F1TEAM[team], key = ci + 'J' + l.length;
+  l.push({id:'w-' + key, key, ci, cat:'J', i:30 + l.length, name, ty, fx:R.fx, team, tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:' + key, art:R.art(ty === 'sc' && team === 'ferrari' ? 's' : T.c), col:T.col, mv:'', desc, tag:R.tag, lab:T.lab, up:R.up, ss:{}}); };
+add('jane', 'ferrari', 'f1', 'Hamilton & Leclerc', 'Lewis Hamilton (44) and Charles Leclerc (16) run the crowd over in Ferrari red Formula 1 cars. Jane is staying calm. Mostly.');
+add('jane', 'ferrari', 'sc', 'Safety Car', 'It circles Jane with its lights flashing, and enemies have to queue behind it. No overtaking! Then it turns round and drives through the whole queue.');
+add('andrew', 'ferrari', 'f1', 'Hamilton & Leclerc', 'Lewis Hamilton (44) and Charles Leclerc (16) run the crowd over in Ferrari red Formula 1 cars. Andrew is on the pit wall, headset on.');
+add('andrew', 'ferrari', 'pit', 'Pit Stop Crew', 'Mechanics in red sprint out and whack enemies with wheel guns and jacks. Then Andrew leaves the box with a burst of speed.');
+add('jayden', 'mclaren', 'f1', 'Norris & Piastri', 'Lando Norris (4) and Oscar Piastri (81) run the crowd over in papaya McLaren Formula 1 cars. Jayden is singing the engine noises.');
+add('jayden', 'mclaren', 'pit', 'McLaren Pit Crew', 'Mechanics in papaya sprint out and whack enemies with wheel guns and jacks. Then Jayden leaves the box with a burst of speed.');
+add('jayden', 'mclaren', 'sc', 'Papaya Safety Car', 'It circles Jayden with its lights flashing, and enemies have to queue behind it. Then it turns round and drives through the whole queue.'); }
+const wDef = key => { const m = /^([a-z]+)([ABCJ])(\d+)$/.exec(key); return m[2] === 'J' ? WJJ[m[1]][+m[3]] : WPN[m[1]][m[2]].w[+m[3]]; };
 const catOf = id => { const k = (settings.cat || {})[id]; return CATS.includes(k) ? k : 'A'; };
 const setCat = (id, k) => { settings.cat = Object.assign({}, settings.cat, {[id]:k}); saveAll(); };
 const ownW = () => P.weapons.filter(w => !w.rw && !w.idle);
@@ -3115,7 +3136,7 @@ function wOpen(){
   const has = i => own.some(w => w.def.i === i);
   if (!has(29) && own.some(w => w.def.tier === 3)) out.push(W_[29]);
   for (const w of own) for (const k of w.def.kids) if (!has(k)) out.push(W_[k]);
-  if (WJJ[G.c.id] && own.length >= 2 && !has(30)) out.push(WJJ[G.c.id]);
+  (WJJ[G.c.id] || []).forEach((d, k) => { if (own.length >= 2 + k && !has(d.i)) out.push(d); }); // one at a time, so your paths still get a turn
   return out;
 }
 const wLeads = d => d.tier === 3 ? 'Finishes this path and unlocks the legendary: ' + WPN[d.ci][d.cat].w[29].name : d.kids.length ? 'Leads to: ' + d.kids.map(k => WPN[d.ci][d.cat].w[k].name).join(d.kids.length > 2 ? ', ' : ' or ') : '';
@@ -3140,7 +3161,9 @@ function wst(w){
   if (t === 'turret'){ s.gap *= Math.pow(.8, n2) * Math.pow(.86, n3) * P.cdMul * hs; s.range *= 1 + .12 * n2; s.pel = 1 + xp; s.dmg /= Math.pow(1.1, xp); }
   if (t === 'companion'){ s.dmg *= 1 + (P.rb.pet || 0); s.speed *= L >= 2 ? 1.25 : 1; s.splash = ((L >= 4 ? 40 : 0) + (f === 'blast' ? 46 : 0)) * A; if (f === 'pierce') s.splash += 24; }
   if (t === 'wall') s.n += n2 + (f === 'grow' ? 1 : 0);
-  if (t === 'f1') s.wide *= A;
+  if (t === 'f1'){ s.wide *= A; s.spray *= A; }
+  if (t === 'pit'){ s.reach *= A; s.radius *= A; }
+  if (t === 'sc'){ s.queue += 4 * n2; s.reach *= A; }
   if (t === 'jumper'){ s.radius *= (1 + .14 * n2) * A; s.wear += .6 * n2; }
   return s;
 }
@@ -3202,6 +3225,8 @@ function fireNew(w, dt){
   if (t === 'companion') return;
   if (t === 'jumper'){ jjFire(w, dt); return; }
   if (t === 'f1'){ f1Fire(w, dt); return; }
+  if (t === 'pit'){ pitFire(w, dt); return; }
+  if (t === 'sc'){ scFire(w, dt); return; }
   if (t === 'orbit'){
     w.ang += s.spin * dt;
     const two = d.fx === 'echo' ? 2 : 1;
@@ -3292,6 +3317,12 @@ function gearTick(dt){
       query(g.x, g.y, g.r + 30, e => { const dx = e.x - g.x, dy = e.y - g.y; if (dx * dx + dy * dy < Math.pow(g.r + e.r * .5, 2)) wHit(w, e, g.dmg, dx, dy, .6); });
     } else if (g.k === 'f1'){
       f1Drive(g, dt);
+    } else if (g.k === 'crew'){
+      crewRun(g, dt);
+    } else if (g.k === 'sc'){
+      scDrive(g, dt);
+    } else if (g.k === 'pod'){
+      podSpray(g, dt);
     } else if (g.k === 'jj'){
       g.t -= dt; if (g.t > 0) continue; g.life = 0; const s = w.s; zones.push({x:g.x, y:g.y, r:g.r, dmg:g.dmg, tick:s.tick, tt:0, life:s.life, max:s.life, w, col:w.def.col, nw:1, jj:1}); burst(g.x, g.y, 16, C.gold); sfx('cosy'); G.shake = Math.max(G.shake, .12);
     } else if (g.k === 'trap'){
@@ -3355,7 +3386,7 @@ function jjFire(w, dt){
     const e = jjSpot(R); if (!e){ w.t = .2; return; }
     gear.push({k:'jj', x:e.x, y:e.y, t:.6, m:.6, life:9, r:R, dmg:s.dmg, w}); sfx('whoosh');
     if (w.n < 3 || w.n % 2){ jjSay('jo', jjOne(JJL.done, w.n)); jjSay('jayden', jjOne(JJL.want, w.n)); jjSay('jo', JJL.back); } else jjSay('jo', jjOne(JJL.done, w.n));
-    if (MP) for (const q of players){ const o = q.weapons.find(z => z.def === WJJ.jayden); if (o && o.q > 1 && !(q.jw > 0)){ o.q--; o.jp = G.t; } } // one jumper less to go
+    if (MP) for (const q of players){ const o = q.weapons.find(z => z.def === WJJ.jayden[0]); if (o && o.q > 1 && !(q.jw > 0)){ o.q--; o.jp = G.t; } } // one jumper less to go
     jjDone(w); w.T = w.t = s.cd; w.ak = 0; return;
   }
   // wear it, wreck it, wait for the next one
@@ -3423,7 +3454,7 @@ function jjHero(w){ // Jo: the knitting so far. Jayden: the ticket, or a ring of
     const R = w.s.radius * Z, low = P.jw < 1 && Math.floor(G.t * 10) % 2; if (low) return; ctx.globalAlpha = .13; pDisc(ctx, x, y, R, w.def.col); ctx.globalAlpha = .95; const n = Math.round(R * .9);
     for (let i = 0; i < n; i++){ const a = i / n * TAU + G.t * .8, q = R + (i % 2 ? 1.5 : -1.5); ctx.fillStyle = i % 4 < 2 ? '#ffc94d' : '#6f9bff'; ctx.fillRect(Math.round(x + Math.cos(a) * q) - 1, Math.round(y + Math.sin(a) * q) - 1, 3, 2); } ctx.globalAlpha = 1; return;
   }
-  if (!(w.q > 0)) return; const p = G.t - (w.jp || -9), X = x + (P.face > 0 ? -25 : 10), Y = y + 1 - (p < .25 ? 3 : 0); ctx.fillStyle = C.night; ctx.fillRect(X - 1, Y - 1, 17, 13); ctx.fillStyle = '#fbeed2'; ctx.fillRect(X, Y, 15, 11); ctx.fillStyle = p < .5 ? C.gold : C.red; ctx.fillRect(X, Y, 15, 2); tiny(ctx, w.q + ['TH', 'ST', 'ND', 'RD'][w.q < 4 ? w.q : 0], X + 2, Y + 4, C.night);
+  if (!(w.q > 0)) return; const p = G.t - (w.jp || -9), X = x + (P.face > 0 ? -25 : 10), Y = y + 1 - (p < .25 ? 3 : 0) - raceRow(w) * 1.4 | 0; ctx.fillStyle = C.night; ctx.fillRect(X - 1, Y - 1, 17, 13); ctx.fillStyle = '#fbeed2'; ctx.fillRect(X, Y, 15, 11); ctx.fillStyle = p < .5 ? C.gold : C.red; ctx.fillRect(X, Y, 15, 2); tiny(ctx, w.q + ['TH', 'ST', 'ND', 'RD'][w.q < 4 ? w.q : 0], X + 2, Y + 4, C.night);
 }
 function jjTalk(){
   for (const p of players){
@@ -3434,11 +3465,24 @@ function jjTalk(){
     tiny(ctx, m.x, bx + 3 + f, by + (f ? 5 : 3), C.night);
   }
 }
-/* ---------- Hamilton & Leclerc: two red cars race through the crowd ---------- */
-const F1L = { // Jane and Andrew only, on the team radio
+/* ---------- race weekend: two cars race through the crowd ---------- */
+const F1L = { // on the team radio
   jane:[['BREATHE IN... AND GO!', 'LIGHTS OUT!'], ['HOW DID THAT LAP FEEL?', 'FAST, PROBABLY'], ['MIND THE MUSHROOMS!', 'TOO LATE'], ['THAT CLIENT WAS EARLY', 'THAT CLIENT IS FLAT'], ['IS THIS EVEN LEGAL?', 'STEWARDS SAY YES'], ["WE DON'T RUN FROM FEELINGS", 'WE RUN THEM OVER'], ['LEWIS! CHARLES! LEFT!', 'YOUR OTHER LEFT!'], ['TIME IS UP. NEXT!', 'THAT WAS 2 SECONDS'], ['BOX, BOX!', 'BOX OF TISSUES?']],
-  andrew:[['LIGHTS OUT!', 'I CAN HEAR IT FROM HERE!'], ['TYRES: GOOD', 'AND HOW ARE YOU?'], ['I ONLY FIXED ONE WIRE', 'WHICH ONE?!'], ['BATTERY AT 100 PERCENT', 'MINE IS AT 4'], ['BOX, BOX!', 'WHICH BOX?'], ['THE DATA SAYS: ZOOM', 'VERY SCIENTIFIC'], ['STEWARDS ARE LOOKING', 'ACT NATURAL'], ['SPEED BUMP AHEAD', 'THAT WAS A RAT'], ['PURPLE SECTOR!', 'IT SUITS YOU']]
+  andrew:[['LIGHTS OUT!', 'I CAN HEAR IT FROM HERE!'], ['TYRES: GOOD', 'AND HOW ARE YOU?'], ['I ONLY FIXED ONE WIRE', 'WHICH ONE?!'], ['BATTERY AT 100 PERCENT', 'MINE IS AT 4'], ['BOX, BOX!', 'WHICH BOX?'], ['THE DATA SAYS: ZOOM', 'VERY SCIENTIFIC'], ['STEWARDS ARE LOOKING', 'ACT NATURAL'], ['SPEED BUMP AHEAD', 'THAT WAS A RAT'], ['PURPLE SECTOR!', 'IT SUITS YOU']],
+  jayden:[['PAPAYA POWER!', 'RED IS FASTER'], ['LANDO! OSCAR! GO!', 'WHERE IS FERRARI?'], ['PAPAYA RULES!', 'WHAT ARE THE RULES?'], ['VROOOOM!', 'IS THAT THE CAR OR YOU?'], ['OSCAR IS SO CALM', 'YOU ARE NOT'], ['LANDO SAYS HI!', 'HE IS DOING 300'], ['BIT OF AIR GUITAR...', 'HANDS ON THE WHEEL!'], ['THAT WAS A TEAPOT', 'THAT WAS A TROPHY'], ['MCLAREN ONE-TWO!', 'NEXT TIME, FERRARI']]
 };
+const PITL = {
+  andrew:[['BOX, BOX, BOX!', 'WHICH BOX?'], ['WHO HAS THE JACK?', 'WHO IS JACK?'], ['NEW TYRES, PLEASE', 'ON YOU?'], ['TWO SECONDS FLAT!', 'SO ARE THE RATS'], ['CHECK THE WIRING!', 'IT IS A TYRE'], ['PLAN B!', 'WHAT WAS PLAN A?']],
+  jayden:[['BOX, BOX! PAPAYA BOX!', 'IT IS JUST ORANGE'], ['1.8 SECONDS!', 'THE JUMPER TOOK 9 WEEKS'], ['FRESH TYRES, NO SOLO', 'PLEASE, NO SOLO'], ['THANKS, TEAM!', 'THEY HAVE ALREADY LEFT'], ['CAN YOU TUNE A GUITAR?', 'WRONG CREW'], ['GO GO GO!', 'WE ARE GOING!']]
+};
+const SCL = {
+  jane:[['FORM A QUEUE, PLEASE', 'NO OVERTAKING!'], ['ONE CLIENT AT A TIME', 'VERY CALM. I LIKE IT'], ['LET US ALL SLOW DOWN', 'AND BREATHE...'], ['YOUR TURN IS COMING', 'OH, IT IS COMING'], ['NOBODY LIKES WAITING', 'IT GETS WORSE'], ['THE QUEUE STARTS THERE', 'AND ENDS SOON']],
+  jayden:[['ORDERLY QUEUE, PLEASE', 'LIKE THE JUMPER LINE'], ['BACK OF THE LINE!', 'NOW YOU SAY IT?'], ['NO PUSHING IN, MILLIE', 'SHE IS DRIVING'], ['IT EVEN COMES IN PAPAYA', 'EVERYTHING DOES'], ['SAFETY FIRST!', 'AND THEN?'], ['WAIT FOR IT...', 'STILL WAITING...']]
+};
+const PODL = {jane:[['CHAMPAGNE!', 'NOT ON THE GOWN!'], ['WELL DONE, BOYS', 'SO PROUD. SO STICKY']], andrew:[['CHAMPAGNE!', 'NOT ON THE WIRING!'], ['ONE-TWO FINISH!', 'I AM VERY CALM']], jayden:[['PODIUM! SHOEY TIME!', 'KEEP YOUR SHOES ON'], ['CHAMPAGNE FOR MILLIE!', 'WATER FOR MILLIE']]};
+function raceSay(w, L){ // you, then the other Formula 1 fan
+  const c = w.def.ci, l = L[c][w.n % L[c].length], o = c === 'jane' ? 'andrew' : c === 'andrew' || w.n % 2 ? 'jane' : 'andrew'; if (w.n < 3 || w.n % 2){ jjSay(c, l[0]); jjSay(o, l[1]); }
+}
 function f1Lane(){ // the busiest strip across the screen; the cars pass on both sides of its middle, so never through you
   const l = new Array(9).fill(0); let b = null, m = 0;
   for (const e of enemies){ if (e.dead || Math.abs(e.x - P.x) > P.vw) continue; const dy = e.y - P.y, v = (e.kind === 'boss' ? 14 : e.kind === 'n' ? 1 : 5) + (Math.abs(dy) < 110 && Math.abs(e.x - P.x) < 110 ? .6 : 0); for (let k = -4; k <= 4; k++) if (Math.abs(dy - k * 60) < 30 + e.r) l[k + 4] += v; }
@@ -3446,14 +3490,14 @@ function f1Lane(){ // the busiest strip across the screen; the cars pass on both
 }
 function f1Fire(w, dt){
   const s = w.s; if (w.T === undefined){ w.T = s.cd; w.t = s.cd * .45; w.n = 0; w.laps = 0; w.dir = -1; }
+  if (w.pod > 0 && (w.pod -= dt) <= 0) podStart(w);
   if (!(w.laps > 0)){
     if (w.t > 0) return; if (f1Lane() === null){ w.t = .2; return; }
-    w.laps = s.count; w.lt = 0; w.rh = 0; const l = F1L[w.def.ci][w.n % 9], o = w.def.ci === 'jane' ? 'andrew' : 'jane';
-    if (w.n < 3 || w.n % 2){ jjSay(w.def.ci, l[0]); jjSay(o, l[1]); } w.n++;
+    w.laps = s.count; w.lt = 0; w.rh = 0; raceSay(w, F1L); w.n++;
   }
   w.t = 0; w.lt -= dt; if (w.lt > 0) return;
-  const k = f1Lane(), y = P.y + (k === null ? w.ln || 0 : k) * 60, D = P.vw + 80; w.ln = k === null ? w.ln || 0 : k; w.dir = -w.dir; w.laps--; w.lt = 1.2; if (!w.laps) w.T = w.t = s.cd;
-  for (let i = 0; i < 2; i++){ const x = P.x - w.dir * (D + (i ? 90 : 0)); gear.push({k:'f1', x, y:y + (i ? 30 : -30), x0:x, d:w.dir, no:(w.n + w.laps + i) % 2 ? 44 : 16, v:s.speed, life:(2 * D + 90) / s.speed, h:s.wide, hit:new Set(), dmg:s.dmg, bp:-9, w}); if (f1M.length < 80) f1M.push({k:'tyre', g:gear[gear.length - 1], t:G.t, e:G.t + (2 * D + 90) / s.speed}); }
+  const k = f1Lane(), y = P.y + (k === null ? w.ln || 0 : k) * 60, D = P.vw + 80; w.ln = k === null ? w.ln || 0 : k; w.dir = -w.dir; w.laps--; w.lt = 1.2; if (!w.laps){ w.T = w.t = s.cd; if (w.lvl >= 5) w.pod = 1.5; }
+  for (let i = 0; i < 2; i++){ const x = P.x - w.dir * (D + (i ? 90 : 0)); gear.push({k:'f1', x, y:y + (i ? 30 : -30), x0:x, d:w.dir, no:f1T(w.def).no[(w.n + w.laps + i) % 2 ? 0 : 1], v:s.speed, life:(2 * D + 90) / s.speed, h:s.wide, hit:new Set(), dmg:s.dmg, bp:-9, w}); if (f1M.length < 80) f1M.push({k:'tyre', g:gear[gear.length - 1], t:G.t, e:G.t + (2 * D + 90) / s.speed}); }
   sfx('f1'); G.shake = Math.max(G.shake, .1);
 }
 function f1Drive(g, dt){
@@ -3462,11 +3506,76 @@ function f1Drive(g, dt){
     g.hit.add(e); const im = e.spr; wHit(w, e, g.dmg, g.d * 30, dy, 1.3); g.bp = G.t; w.rh = (w.rh || 0) + 1; if (w.rh === 44) unlock('onetwo');
     if (e.dead && e.kind === 'n' && im && im.n && f1M.length < 80) f1M.push({k:'flat', im:im.n, x:e.x, y:e.y + e.r * .9, t:G.t, e:G.t + .9}); });
 }
+/* podium champagne, once the cars are fully upgraded */
+function podStart(w){
+  const e = jjSpot(80) || nearest(P.x, P.y, 320); if (!e){ w.pod = .2; if (w.t < w.T * .4) w.pod = 0; return; }
+  const x = P.x + (e.x > P.x ? -72 : 72), y = P.y + 6, a = Math.atan2(e.y - y, e.x - x); gear.push({k:'pod', x, y, a, tt:.25, life:2, m:2, r:w.s.spray, w}); sfx('cork');
+  const l = PODL[w.def.ci][(w.pn = (w.pn || 0) + 1) % 2]; if (w.pn < 3 || w.pn % 3 === 0){ jjSay(w.def.ci, l[0]); jjSay(w.def.ci === 'jane' ? 'andrew' : 'jane', l[1]); }
+}
+const podAim = g => g.a + .4 * Math.sin((g.m - g.life) * 5), PODARC = .85; // half of the width
+function podSpray(g, dt){
+  g.tt -= dt; if (g.tt > 0) return; g.tt = .2; const w = g.w, a = podAim(g); sfx('fizz');
+  query(g.x, g.y, g.r + 30, e => { const dx = e.x - g.x, dy = e.y - g.y, d = Math.atan2(dy, dx) - a; if (dx * dx + dy * dy > Math.pow(g.r + e.r * .5, 2) || Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > PODARC) return;
+    hurt(e, w.s.dmg * .15, dx, dy, 1.5); if (e.dead) return; const soft = e.kind !== 'boss' && !e.block; e.slow = Math.max(e.slow, soft ? 1.6 : .5);
+    if (soft && G.t - (e.slT || -9) > 2.2 && g.life < 1){ e.slT = G.t; e.frz = Math.max(e.frz || 0, e.kind === 'n' ? .8 : .35); e.dz = 1; } }); // pushed first, then they slip
+}
+/* the pit crew */
+function pitFire(w, dt){
+  if (P.pb > 0 && (P.pb -= dt) <= 0){ P.pb = 0; recalc(); }
+  const s = w.s; if (w.T === undefined){ w.T = s.cd; w.t = s.cd * .4; w.n = 0; w.on = 0; }
+  if (w.on > 0){ if ((w.on -= dt) > 0) return; w.on = 0; w.T = w.t = s.cd; P.pb = 2.6; recalc(); burst(P.x, P.y + 8, 14, w.def.col); sfx('whoosh'); return; }
+  if (w.t > 0) return; if (!nearest(P.x, P.y, s.radius)){ w.t = .2; return; }
+  raceSay(w, PITL); w.n++; w.on = s.life; sfx('gun');
+  for (let i = 0; i < s.count; i++){ const a = (i + .5) / s.count * TAU; gear.push({k:'crew', x:P.x + Math.cos(a) * 12, y:P.y + Math.sin(a) * 12, a, i, tl:i % 3, face:Math.cos(a) < 0 ? -1 : 1, cd:.12 + i * .05, ht:-9, tg:null, life:s.life + .35, w}); }
+  if (f1M.length < 80) f1M.push({k:'box', x:P.x, y:P.y + 14, c:w.def.col, t:G.t, e:G.t + s.life});
+}
+function crewRun(g, dt){
+  const w = g.w, s = w.s, home = g.life < .35; g.cd -= dt; let tx = P.x + Math.cos(g.a) * (home ? 6 : 46), ty = P.y + Math.sin(g.a) * (home ? 6 : 38), near = 4;
+  if (!home){
+    let e = g.tg; if (!e || e.dead || hyp(e.x - P.x, e.y - P.y) > s.radius + 30){ const no = new Set(); for (const o of gear) if (o !== g && o.w === w && o.tg) no.add(o.tg); e = nearest(g.x, g.y, 210, no) || nearest(g.x, g.y, 210); if (e && hyp(e.x - P.x, e.y - P.y) > s.radius) e = null; g.tg = e; }
+    if (e){ tx = e.x; ty = e.y; near = e.r + 13; }
+  }
+  const dx = tx - g.x, dy = ty - g.y, d = Math.hypot(dx, dy) || 1; if (Math.abs(dx) > 3) g.face = dx > 0 ? 1 : -1; g.run = d > near;
+  if (g.run){ const m = Math.min(d - near + 1, s.speed * dt); g.x += dx / d * m; g.y += dy / d * m; }
+  if (g.tg && g.cd <= 0 && d < near + 6){
+    g.cd = .34; g.ht = G.t; const hx = g.tg.x, hy = g.tg.y; g.tg = null; sfx('gun'); gfx.push({k:'pop', x:hx, y:hy, r:s.reach, t:.14, m:.14, col:w.def.col});
+    query(hx, hy, s.reach + 30, e => { const ex = e.x - hx, ey = e.y - hy; if (ex * ex + ey * ey < Math.pow(s.reach + e.r * .5, 2)) wHit(w, e, s.dmg, e.x - P.x, e.y - P.y, .7); });
+  }
+}
+/* the safety car */
+const SCR = 112, SCGAP = .19; // how far it circles from you, and the space between two enemies in the queue
+function scFire(w){
+  const s = w.s; if (w.T === undefined){ w.T = s.cd; w.t = s.cd * .4; w.n = 0; }
+  if (w.t > 0) return; const e = nearest(P.x, P.y, 300); if (!e || gear.some(g => g.k === 'sc' && g.w === w)){ w.t = .2; return; }
+  raceSay(w, SCL); w.n++; w.T = w.t = s.cd; sfx('siren'); const a = Math.atan2(e.y - P.y, e.x - P.x) - .7;
+  gear.push({k:'sc', x:P.x + Math.cos(a) * SCR, y:P.y + Math.sin(a) * SCR, a, ph:0, t:s.life, q:[], face:1, life:30, hit:new Set(), bp:-9, w});
+}
+function scDrive(g, dt){
+  const w = g.w, s = w.s, ox = g.x, oy = g.y; g.t -= dt;
+  if (g.ph === 0){
+    g.a += 1.75 * dt;
+    if (g.t <= 0){ g.ph = 1; g.b = g.a; g.go = (g.q.length + 3) * SCGAP; sfx('f1'); G.shake = Math.max(G.shake, .1); }
+  } else if (g.ph === 1){ const m = 6 * dt; g.a -= m; g.go -= m; if (g.go <= 0){ g.ph = 2; g.life = 1.3; g.vx = Math.sin(g.a) * 560; g.vy = -Math.cos(g.a) * 560; } }
+  if (g.ph < 2){ g.x = P.x + Math.cos(g.a) * SCR; g.y = P.y + Math.sin(g.a) * SCR; } else { g.x += g.vx * dt; g.y += g.vy * dt; }
+  if (Math.abs(g.x - ox) > .4) g.face = g.x > ox ? 1 : -1;
+  // the queue: everyone keeps their place on the circle behind the car
+  g.q = g.q.filter(e => !e.dead && e.scq === g && !(e.ch > 0));
+  g.q.forEach((e, i) => { const a = (g.ph ? g.b : g.a) - (i + 2.4) * SCGAP, tx = P.x + Math.cos(a) * SCR, ty = P.y + Math.sin(a) * SCR, dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1, m = Math.min(d, 330 * dt); e.x += dx / d * m; e.y += dy / d * m; e.frz = Math.max(e.frz || 0, .1); });
+  const R = g.ph ? 34 : s.reach;
+  query(g.x, g.y, R + 60, e => {
+    const d = hyp(e.x - g.x, e.y - g.y), easy = e.kind === 'n' && !e.guard && !e.block && !(e.ch > 0); if (d > R + e.r * (e.kind === 'n' ? .5 : .85)) return;
+    if (g.ph){ if (g.hit.has(e)) return; g.hit.add(e); if (e.scq === g) e.scq = null; wHit(w, e, s.dmg, e.x - g.x, e.y - g.y, .8); g.bp = G.t; return; }
+    if (easy){ if (!e.scq && !(e.frz > 0) && g.q.length < s.queue){ e.scq = g; g.q.push(e); } }
+    else if (G.t - (e.oh['sc' + w.id] || -9) > .6){ e.oh['sc' + w.id] = G.t; hurt(e, s.dmg * .4, e.x - P.x, e.y - P.y, 1); e.slow = Math.max(e.slow, .6); }
+  });
+  if (g.ph === 2) for (const e of g.q) e.scq = null; // whoever is left may go
+}
 /* looks */
-let f1M = []; // tyre marks and flat enemies, looks only
-const F1C = {}; function f1Car(no, f){ // side view, facing right, seen a little from above; the numbers stay readable both ways
+let f1M = []; // tyre marks, pit boxes and flat enemies, looks only
+const f1P = no => (F1TEAM.mclaren.no.includes(no) ? F1TEAM.mclaren : F1TEAM.ferrari).p, F1C = {};
+function f1Car(no, f){ // side view, facing right, seen a little from above; the numbers stay readable both ways
   const key = no + '-' + f; if (F1C[key]) return F1C[key];
-  const draw = fl => { const [c, x] = mk(66, 23), R = penOf(x), r0 = '#ff6a52', r1 = '#ec1420', r2 = '#b40c1a', r3 = '#6c0710', k = '#12121a', k2 = '#2a2c38', k3 = '#4c5062';
+  const draw = fl => { const [c, x] = mk(66, 23), R = penOf(x), [r0, r1, r2, r3] = f1P(no), k = '#12121a', k2 = '#2a2c38', k3 = '#4c5062';
     const DISC = [4, 8, 10, 10, 12, 12, 12, 12, 10, 10, 8, 4], wheel = (X, Y) => { DISC.forEach((n, i) => R(X + 6 - n / 2, Y + i, n, 1, k)); R(X + 3, Y + 1, 5, 1, k3);
       for (let i = 0; i < 48; i++){ if (i % 24 > 16) continue; const a = i / 48 * TAU + f * 1.05; R(Math.floor(X + 6 + Math.cos(a) * 4.4), Math.floor(Y + 6 + Math.sin(a) * 4.4), 1, 1, '#ff3038'); }
       R(X + 4, Y + 3, 4, 6, '#565c70'); R(X + 3, Y + 4, 6, 4, '#565c70'); const q = [[4, 4, 7, 7], [6, 3, 5, 8], [7, 4, 4, 7]][f]; R(X + q[0], Y + q[1], 1, 1, '#c4ccda'); R(X + q[2], Y + q[3], 1, 1, '#c4ccda'); R(X + 5, Y + 5, 2, 2, '#e8edf5'); };
@@ -3482,7 +3591,7 @@ const F1C = {}; function f1Car(no, f){ // side view, facing right, seen a little
     // side pod with an undercut
     p0(x, [[21, 10], [36, 10], [41, 13], [40, 16], [34, 18], [19, 18]], r1); R(22, 10, 15, 1, r0); p0(x, [[19, 17], [37, 17], [33, 18], [19, 18]], r2); R(38, 11, 2, 5, k); R(37, 11, 1, 5, r3); R(18, 11, 2, 7, r3);
     // driver, then the halo in front
-    R(27, 8, 11, 2, k); const H = no === 44 ? ['#ffe03a', '#dc9a08', '#fffbc0', '#7a2ad0'] : ['#f4f6fa', '#b8bece', '#ffffff', '#ec1420'];
+    R(27, 8, 11, 2, k); const H = F1HELM[no];
     R(29, 3, 5, 6, H[0]); R(28, 4, 1, 4, H[0]); R(34, 4, 1, 4, H[0]); R(28, 7, 6, 2, H[1]); R(30, 3, 3, 1, H[2]); R(29, 4, 2, 1, H[2]); R(28, 5, 3, 1, H[3]); R(31, 4, 1, 1, H[3]); R(32, 5, 3, 2, '#101018'); R(34, 5, 1, 1, '#8ad8ff');
     R(26, 8, 10, 1, k3); R(36, 9, 1, 1, k3); R(37, 10, 1, 1, k3); R(27, 7, 1, 1, k3); R(35, 7, 1, 1, k3);
     // rear wing
@@ -3492,15 +3601,17 @@ const F1C = {}; function f1Car(no, f){ // side view, facing right, seen a little
     wheel(8, 10); wheel(45, 10);
     if (!fl){ tiny(x, String(no), 25, 12, r3); tiny(x, String(no), 24, 12, '#ffffff'); }
     return c; };
-  const n = outline(draw(false)), f0 = flipH(outline(draw(true))), z = f0.getContext('2d'); z.setTransform(1, 0, 0, 1, 0, 0); tiny(z, String(no), 36, 13, '#6c0710'); tiny(z, String(no), 35, 13, '#ffffff');
+  const n = outline(draw(false)), f0 = flipH(outline(draw(true))), z = f0.getContext('2d'); z.setTransform(1, 0, 0, 1, 0, 0); tiny(z, String(no), 36, 13, f1P(no)[3]); tiny(z, String(no), 35, 13, '#ffffff');
   return F1C[key] = {n, f:f0};
 }
 let f1Q = []; const f1Near = g => onScreen(g.x, g.y, 90);
 function f1Low(){ // tyre marks and pancakes on the ground; also lines up the cars for this frame
-  f1Q = gear.filter(g => g.k === 'f1' && g.life > 0 && f1Near(g)).sort((a, b) => a.y - b.y);
+  f1Q = gear.filter(g => (g.k === 'f1' || g.k === 'crew' || g.k === 'sc' || g.k === 'pod') && g.life > 0 && f1Near(g)).sort((a, b) => a.y - b.y);
   if (!f1M.length) return; f1M = f1M.filter(m => G.t < m.e + 1.4 && G.t >= m.t);
   for (const m of f1M){
     if (m.k === 'tyre'){ const g = m.g, a = clamp(1 - (G.t - m.e) / 1.4, 0, 1), x0 = clamp(sx(g.x0), -4, W + 4), x1 = clamp(sx(g.x - g.d * 40), -4, W + 4), y = sy(g.y); ctx.globalAlpha = .34 * a; ctx.fillStyle = C.night; const l = Math.min(x0, x1), n = Math.abs(x1 - x0); if (n > 0) for (const o of [2, 9]) for (let i = 0; i < 2; i++) ctx.fillRect(l, y + o + i * 2, n, 1); }
+    else if (m.k === 'box'){ // the painted box of a pit stop
+      if (!onScreen(m.x, m.y, 50)) continue; const x = sx(m.x), y = sy(m.y); ctx.globalAlpha = .8 * clamp((m.e + .5 - G.t) / .5, 0, 1); ctx.fillStyle = C.white; ctx.fillRect(x - 30, y - 11, 60, 1); ctx.fillRect(x - 30, y + 11, 60, 1); ctx.fillRect(x - 30, y - 11, 1, 23); ctx.fillStyle = m.c; ctx.fillRect(x - 28, y - 9, 56, 2); ctx.fillRect(x - 28, y + 8, 56, 2); }
     else { ctx.globalAlpha = clamp((m.e - G.t) / .4, 0, 1); f1Flat(m.im, m.x, m.y, 1); }
   } ctx.globalAlpha = 1;
 }
@@ -3510,15 +3621,69 @@ function f1Flat(im, x, y, tr){ // squashed like a pancake, with a tyre track on 
 }
 function f1Cars(y){ // the cars that are further back than this
   while (f1Q.length && f1Q[0].y <= y){
-    const g = f1Q.shift(), c = f1Car(g.no, Math.floor(G.t * 20) % 3), im = g.d > 0 ? c.n : c.f, x = sx(g.x), up = G.t - g.bp < .09 ? 2 : 0, Y = sy(g.y) - 10 - up, h = Math.round(g.h * Z);
+    const g = f1Q.shift(); if (g.k !== 'f1'){ (g.k === 'crew' ? crewDraw : g.k === 'sc' ? scDraw : podDraw)(g); continue; }
+    const c = f1Car(g.no, Math.floor(G.t * 20) % 3), im = g.d > 0 ? c.n : c.f, x = sx(g.x), up = G.t - g.bp < .09 ? 2 : 0, Y = sy(g.y) - 10 - up, h = Math.round(g.h * Z);
     ctx.globalAlpha = .3; ctx.fillStyle = C.night; ctx.fillRect(x - 30, sy(g.y) + 12, 60, 3); ctx.globalAlpha = 1;
     for (let i = 0; i < 7; i++){ const q = (vrnd() * 34) | 0; ctx.globalAlpha = .55 - q * .012; ctx.fillStyle = i % 3 ? C.white : '#ff8a7a'; ctx.fillRect(g.d > 0 ? x - 34 - q - 12 : x + 34 + q, sy(g.y) - h + ((i * 2 * h + 4) / 7 | 0) + 2, 12, 1); }
     ctx.globalAlpha = 1; ctx.drawImage(im, x - 33, Y);
     for (let i = 0; i < 6; i++){ const q = (vrnd() * 22) | 0; ctx.fillStyle = q < 8 ? '#fff6c0' : q < 15 ? C.gold : C.orange || '#ef7d57'; ctx.fillRect(x - g.d * (24 + q) | 0, sy(g.y) + 11 - ((vrnd() * (2 + q * .3)) | 0), q < 6 ? 2 : 1, 1); } // sparks from the floor
   }
 }
+const CREWC = {}; function crewSpr(team, f, tl, up){ // a mechanic in overalls and a helmet, facing right
+  const key = [team, f, tl, up].join(); if (CREWC[key]) return CREWC[key];
+  const [c, x] = mk(24, 22), R = penOf(x), [a, b, s] = F1TEAM[team].suit, k = '#171923', lx = 5;
+  if (f === 0){ R(lx + 1, 17, 3, 4, b); R(lx + 5, 17, 3, 4, a); R(lx + 1, 20, 4, 2, k); R(lx + 5, 20, 4, 2, k); }
+  else { const q = f === 1 ? 1 : -1; R(lx + 1 - q, 17, 3, 3, b); R(lx + 5 + q, 17, 3, 3, a); R(lx - q, 19, 4, 2, k); R(lx + 5 + q, 19, 4, 2, k); }
+  R(lx, 10, 9, 7, a); R(lx, 10, 2, 7, b); R(lx + 4, 10, 1, 7, s); R(lx, 16, 9, 1, k); // body
+  R(lx, 1, 8, 1, a); R(lx - 1, 2, 10, 7, a); R(lx, 9, 8, 1, b); R(lx - 1, 2, 2, 7, b); R(lx + 1, 2, 5, 1, s); R(lx + 4, 4, 5, 3, k); R(lx + 6, 4, 2, 1, '#8ad8ff'); // helmet and visor
+  const ay = up ? 6 : 12; R(lx + 7, Math.min(ay, 11), 2, Math.abs(11 - ay) + 2, b); R(lx + 8, ay, 3, 2, a); R(lx + 11, ay, 1, 2, k); // arm
+  if (tl === 0){ R(lx + 11, ay - 1, 6, 3, '#c0c8d6'); R(lx + 11, ay + 2, 2, 3, k); R(lx + 17, ay, 2, 1, '#ffd45a'); } // wheel gun
+  else if (tl === 1){ R(lx + 12, ay - 5, 2, 10, '#c0c8d6'); R(lx + 11, ay - 6, 5, 2, '#ffd45a'); R(lx + 12, ay + 4, 3, 1, '#727c90'); } // jack
+  else { R(lx + 11, ay - 3, 7, 7, k); R(lx + 12, ay - 4, 5, 9, k); R(lx + 13, ay - 1, 3, 3, '#c0c8d6'); R(lx + 12, ay - 3, 5, 1, '#ff3038'); } // tyre
+  const n = outline(c); return CREWC[key] = {n, f:flipH(n)};
+}
+function crewDraw(g){
+  const age = G.t - g.ht, im = crewSpr(g.w.def.team, g.run ? 1 + Math.floor(G.t * 14 + g.i) % 2 : 0, g.tl, g.cd < .12 && !g.run || age > .12 && age < .2 ? 1 : 0)[g.face > 0 ? 'n' : 'f'], x = sx(g.x), y = sy(g.y);
+  shadow(g.x, g.y + 18, 5); ctx.drawImage(im, (x - (g.face > 0 ? 10 : im.width - 10) | 0) + (age < .1 ? g.face * 2 : 0), y - 12);
+  if (age < .16) for (let i = 0; i < 5; i++){ ctx.fillStyle = i % 2 ? '#fff6c0' : C.gold; ctx.fillRect(x + g.face * (12 + (vrnd() * 7 | 0)), y - 3 + (vrnd() * 9 | 0), 2, 1); }
+}
+const SCC = {}; function scSpr(team, f){ // a sporty two-door with a light bar, facing right
+  const key = team + f; if (SCC[key]) return SCC[key]; const [c, x] = mk(54, 24), R = penOf(x), [a0, a1, a2, a3] = team === 'mclaren' ? F1TEAM.mclaren.p : ['#ffffff', '#ccd4e2', '#929cb2', '#4a5268'], k = '#12121a', gl = '#28405e', st = team === 'mclaren' ? '#20222c' : '#ec1420';
+  p0(x, [[1, 12], [5, 9], [14, 8], [20, 4], [32, 4], [39, 9], [48, 11], [52, 14], [52, 18], [1, 18]], a1); p0(x, [[1, 15], [52, 15], [52, 18], [1, 18]], a2); R(3, 18, 48, 2, k); // body
+  pxLine(x, 5, 9, 14, 8, a0); pxLine(x, 14, 8, 20, 4, a0); R(20, 4, 12, 1, a0); pxLine(x, 39, 9, 48, 11, a0);
+  p0(x, [[16, 9], [21, 6], [25, 6], [25, 9]], gl); p0(x, [[27, 9], [27, 6], [31, 6], [36, 9]], gl); pxLine(x, 29, 6, 32, 8, '#8ad8ff'); R(26, 9, 1, 8, a3); R(29, 11, 3, 1, a3);
+  R(2, 13, 49, 2, st); R(50, 12, 2, 2, '#fff6c0'); R(1, 11, 2, 2, '#ff3038'); R(0, 7, 7, 1, k); R(2, 8, 2, 2, k); // stripe, lights, spoiler
+  R(21, 1, 11, 3, k); R(22, 2, 4, 1, f ? '#ffb020' : '#6a4410'); R(27, 2, 4, 1, f ? '#6a4410' : '#ffb020'); // light bar
+  for (const X of [7, 38]){ R(X + 1, 13, 7, 9, k); R(X, 14, 9, 7, k); R(X + 2, 15, 5, 5, '#8a94a8'); if (f){ R(X + 4, 15, 1, 5, k); R(X + 2, 17, 5, 1, k); } else { R(X + 2, 15, 1, 1, k); R(X + 6, 15, 1, 1, k); R(X + 2, 19, 1, 1, k); R(X + 6, 19, 1, 1, k); } R(X + 4, 17, 1, 1, '#ffffff'); }
+  const n = outline(c); return SCC[key] = {n, f:flipH(n)};
+}
+function scDraw(g){
+  const f = Math.floor(G.t * 7) % 2, im = scSpr(g.w.def.team, f)[g.face > 0 ? 'n' : 'f'], x = sx(g.x), up = G.t - g.bp < .09 ? 2 : 0, y = sy(g.y) - 13 - up; ctx.globalAlpha = .3; ctx.fillStyle = C.night; ctx.fillRect(x - 25, sy(g.y) + 9, 50, 3);
+  ctx.globalAlpha = .22; pDisc(ctx, x + (f ? -4 : 3) * g.face, y + 3, 10, '#ffb020'); ctx.globalAlpha = 1; ctx.drawImage(im, x - 28, y);
+  if (g.ph === 0){ const n = g.q.length, t = n >= g.w.s.queue ? 'QUEUE FULL' : 'NO OVERTAKING', w = t.length * 4 + 3, X = clamp(x - (w >> 1), 2, W - w - 2); if (g.t > g.w.s.life - 1.4 || n >= g.w.s.queue){ ctx.fillStyle = C.night; ctx.fillRect(X - 1, y - 11, w + 2, 9); ctx.fillStyle = '#ffd45a'; ctx.fillRect(X, y - 10, w, 7); tiny(ctx, t, X + 2, y - 9, C.night); } }
+}
+const PODC = {}; function podSpr(team){ // two winners on their steps, bottles up
+  if (PODC[team]) return PODC[team]; const T = F1TEAM[team], [c, x] = mk(44, 34), R = penOf(x), [a, b, s] = T.suit, k = '#171923';
+  const man = (X, Y, no) => { const H = F1HELM[no]; R(X + 1, Y + 14, 3, 5, b); R(X + 5, Y + 14, 3, 5, a); R(X, Y + 7, 9, 8, a); R(X, Y + 7, 2, 8, b); R(X + 4, Y + 7, 1, 8, s); // the helmet stays on, as in the car
+    R(X + 1, Y, 7, 1, H[0]); R(X, Y + 1, 9, 5, H[0]); R(X + 1, Y + 6, 7, 1, H[1]); R(X, Y + 1, 9, 1, H[3]); R(X + 2, Y + 3, 5, 2, k); R(X + 5, Y + 3, 1, 1, '#8ad8ff'); R(X - 2, Y + 4, 2, 6, a); R(X + 9, Y + 4, 2, 6, a); };
+  man(8, 4, T.no[0]); man(27, 9, T.no[1]); R(3, 23, 19, 11, '#eef2f8'); R(22, 28, 20, 6, '#c4ccda'); R(3, 23, 19, 1, '#ffffff'); R(22, 28, 20, 1, '#eef2f8'); tiny(x, '1', 11, 26, a); tiny(x, '2', 31, 29, a);
+  R(17, 1, 3, 7, '#1f7a4a'); R(18, 0, 1, 2, '#ffd45a'); R(36, 6, 3, 7, '#1f7a4a'); R(37, 5, 1, 2, '#ffd45a');
+  return PODC[team] = outline(c);
+}
+function podDraw(g){
+  const im = podSpr(g.w.def.team), x = sx(g.x), y = sy(g.y), age = g.m - g.life, h = Math.round(im.height * clamp(age * 7, 0, 1)); ctx.globalAlpha = clamp(g.life / .25, 0, 1); shadow(g.x, g.y + 20, 20); ctx.drawImage(im, 0, 0, im.width, h || 1, x - (im.width >> 1), y + 12 - h, im.width, h || 1); ctx.globalAlpha = 1;
+}
+function podFoam(g){ // over everybody
+  if (g.life < .15) return; const a = podAim(g), R = g.r * Z, x = sx(g.x), y = sy(g.y) - 12, k = clamp((g.m - g.life) * 4, 0, 1);
+  for (let j = 0; j < 2; j++){ const X0 = x + (j ? 15 : -4), Y0 = y - (j ? 13 : 18);
+    for (let i = 0; i < 170; i++){ const u = vrnd() * k, b = a + (vrnd() + vrnd() - 1) * PODARC * (.25 + .75 * u), q = u * R, X = X0 + (x - X0) * u + Math.cos(b) * q, Y = Y0 + (y - Y0) * u + Math.sin(b) * q - Math.sin(u * Math.PI) * 10, n = i % 5 === 0 ? 3 : i % 2 ? 2 : 1; ctx.globalAlpha = .95 - u * .45; ctx.fillStyle = i % 4 === 0 ? '#ffe07a' : i % 4 === 1 ? '#fff6c0' : C.white; ctx.fillRect(X | 0, Y | 0, n, n); } } ctx.globalAlpha = 1;
+}
+const raceRow = w => { let n = 0; for (const o of P.weapons){ if (o === w) break; if (o.def.cat === 'J') n++; } return n * 11; }; // the little signs sit above each other
+function raceSign(w, t, on, live){ // a pit board: fills up while you wait, flashes while it works
+  if (w.T === undefined) return; const x = sx(P.x) + (P.face > 0 ? -29 : 9), y = sy(P.y) - 3 - raceRow(w), k = live ? 1 : clamp(1 - w.t / w.T, 0, 1), hot = live && Math.floor(G.t * 6) % 2; ctx.fillStyle = C.night; ctx.fillRect(x - 1, y - 1, 22, 10); ctx.fillStyle = hot ? on : '#2c2e3a'; ctx.fillRect(x, y, 20, 8); tiny(ctx, t, x + 10 - t.length * 2, y + 1, hot ? C.night : on); ctx.fillStyle = on; ctx.fillRect(x, y + 7, Math.round(20 * k), 1);
+}
 function f1Hero(w){ // five start lights fill up while the cars get ready; a flag while they race
-  if (w.T === undefined) return; const x = sx(P.x) + (P.face > 0 ? -29 : 9), y = sy(P.y) - 3, race = w.laps > 0 || w.t > w.T - .9;
+  if (w.T === undefined) return; const x = sx(P.x) + (P.face > 0 ? -29 : 9), y = sy(P.y) - 3 - raceRow(w), race = w.laps > 0 || w.t > w.T - .9;
   if (race){ const o = Math.floor(G.t * 8) % 2; ctx.fillStyle = C.night; ctx.fillRect(x + 5, y - 5 - o, 14, 11); ctx.fillRect(x + 4, y - 5, 2, 17); ctx.fillStyle = '#c0c6d2'; ctx.fillRect(x + 5, y - 4, 1, 15); for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++){ ctx.fillStyle = (a + b) % 2 ? '#1a1c2c' : '#ffffff'; ctx.fillRect(x + 6 + a * 3, y - 4 + b * 3 - (a + o) % 2, 3, 3); } return; }
   const n = Math.min(5, Math.floor(clamp(1 - w.t / w.T, 0, 1) * 6)); ctx.fillStyle = C.night; ctx.fillRect(x - 1, y - 1, 22, 7); ctx.fillStyle = '#2c2e3a'; ctx.fillRect(x, y, 20, 5);
   for (let i = 0; i < 5; i++){ const on = i < n; ctx.fillStyle = on ? '#ff2a30' : '#4a1a20'; ctx.fillRect(x + 1 + i * 4, y + 1, 2, 3); if (on){ ctx.fillStyle = '#ffb0a0'; ctx.fillRect(x + 1 + i * 4, y + 1, 1, 1); } }
@@ -3533,7 +3698,7 @@ function gcTalk(vis){
   ctx.fillStyle = C.night; ctx.fillRect(bx - 1, by - 1, w + 2, 11); ctx.fillStyle = '#ffd9d0'; ctx.fillRect(bx, by, w, 9); ctx.fillRect(clamp(x - 1, bx + 1, bx + w - 4), by + 9, 3, 2); tiny(ctx, GC.x, bx + 3, by + 2, C.night);
 }
 function addNew(def){
-  if (def.ty === 'f1'){ banner('Lewis and Charles are on the grid!', 2.2); sfx('ready'); return; }
+  if (def.team){ banner(def.ty === 'f1' ? f1T(def).who + ' are on the grid!' : def.ty === 'pit' ? 'The pit crew is ready!' : 'Safety car on standby!', 2.2); sfx('ready'); return; }
   if (def.ty === 'jumper'){ banner(def.ci === 'jo' ? 'Casting on: Jayden\u2019s Jumper' : 'Jo finally finished it!', 2.2); sfx('cosy'); return; }
   if (def.ty === 'companion') for (let i = def.fx === 'echo' ? 2 : 1; i > 0; i--) pets.push({o:P, w:P.weapons[P.weapons.length - 1], x:P.x - 20 - i * 9, y:P.y + 10, face:1, tgt:null, cd:0, anim:0, bite:0, moving:false});
   if (def.tier === 3){ G.evos++; banner('Path finished: ' + def.name + '!', 2.2); sfx('evolve'); G.shake = .3; burst(P.x, P.y, 40, C.gold); burst(P.x, P.y, 20, C.white); unlock('evolve'); questScan(); }
@@ -3585,7 +3750,7 @@ function bLine(x0, y0, x1, y1, th){ // a thick pixel line in one pass
 }
 function drawGearHigh(){ // in the air, in front of everybody
   for (const z of zones) if (z.jj && onScreen(z.x, z.y, 120)) jjZoneHigh(z);
-  for (const g of gear) if (g.k === 'jj' && onScreen(g.x, g.y, 200)) jjFall(g);
+  for (const g of gear) if (g.k === 'jj' && onScreen(g.x, g.y, 200)) jjFall(g); else if (g.k === 'pod' && onScreen(g.x, g.y, 140)) podFoam(g);
   for (const g of gear) if (g.k === 'rain' && onScreen(g.x, g.y, 90)){ const im = wArt(g.w.def.key, 16), h = Math.round(g.t / g.m * 78); if (g.w.def.mv === '@') drawRot(im, g.x, g.y - h / Z, G.t * 10); else ctx.drawImage(im, sx(g.x) - im.width / 2 | 0, sy(g.y) - h - im.height / 2 | 0); }
   for (const g of gfx){
     const u = g.t / g.m, d = g.w && g.w.def, col = g.col || d.col, X = g.own ? g.own.x : g.x, Y = g.own ? g.own.y : g.y;
@@ -3608,7 +3773,7 @@ function drawProjNew(p){
   const im = wArt(d.key, 12); if (p.k === 'b' && d.mv !== '>') drawRot(im, p.x, p.y, p.rot); else wMove(w, im, p.x, p.y, Math.atan2(p.vy, p.vx), G.t + p.y * .01);
 }
 function drawHeroNew(w){ // circling things and shields around the hero P
-  const d = w.def, s = w.s; if (d.ty === 'jumper'){ jjHero(w); return; } if (d.ty === 'f1'){ f1Hero(w); return; }
+  const d = w.def, s = w.s; if (d.ty === 'jumper'){ jjHero(w); return; } if (d.ty === 'f1'){ f1Hero(w); return; } if (d.ty === 'pit'){ raceSign(w, 'BOX', w.def.col, w.on > 0); if (P.pb > 0) for (let i = 0; i < 5; i++){ ctx.fillStyle = i % 2 ? C.white : w.def.col; ctx.fillRect(sx(P.x) - P.face * (9 + (vrnd() * 16 | 0)) - 4, sy(P.y) - 9 + i * 5, 8, 1); } return; } if (d.ty === 'sc'){ raceSign(w, 'SC', '#ffd45a', gear.some(g => g.k === 'sc' && g.w === w)); return; }
   if (d.ty === 'orbit') for (let k = 0; k < (d.fx === 'echo' ? 2 : 1); k++) for (let i = 0; i < s.count; i++){ const a = (k ? -w.ang : w.ang) + i / s.count * TAU, R = s.radius * wBig(w) * (k ? 1.5 : 1), x = P.x + Math.cos(a) * R, y = P.y + Math.sin(a) * R, im = wArt(d.key, 12); if (d.mv === '/') drawRot(im, x, y, a + Math.PI * .75); else if (d.mv === '@') drawRot(im, x, y, a * 2); else if (d.mv === '>') drawRot(im, x, y, a + Math.PI / 2); else drawSprite(im, x, y); }
   if (d.fx === 'shield' && !(w.shT > 0)){ ctx.globalAlpha = .5 + .2 * Math.sin(G.t * 4); pRing(ctx, sx(P.x), sy(P.y), 16, d.col); for (let i = 0; i < 6; i++){ const a = G.t * 1.6 + i * TAU / 6; ctx.fillStyle = C.white; ctx.fillRect(sx(P.x) + Math.round(Math.cos(a) * 16), sy(P.y) + Math.round(Math.sin(a) * 16), 1, 1); } ctx.globalAlpha = 1; }
 }
@@ -3633,7 +3798,7 @@ function treeHTML(id, k, live){ // live: the weapons of the run that is going on
   const W_ = WPN[id][k].w, own = live && ownW(), open = live && wOpen();
   const node = w => { const o = own && own.find(x => x.def === w), nx = open && open.includes(w); return `<button class="wn t${w.tier}${o ? ' own' : nx ? ' next' : ''}" aria-expanded="false"><img class="px" src="${iconURL(w.icon)}" alt=""><span><b>${w.name}</b><small>${o ? 'Yours, level ' + lvShow(o.lvl) : WTY[w.ty].n + ', ' + WFX[w.fx].n}</small><em>${w.desc}</em></span></button>`; };
   const path = p => { const a = W_[1 + p * 7]; return `<div class="wpath">${node(a)}<div class="wbr">${a.kids.map(i => `<div>${node(W_[i])}${W_[i].kids.map(j => node(W_[j])).join('')}</div>`).join('')}</div></div>`; };
-  return `<div class="wtree${live ? ' live' : ''}"><div class="wroot">${node(W_[0])}</div><div class="wdown"></div><div class="wpaths">${[0, 1, 2, 3].map(path).join('')}</div><div class="wdown"></div><div class="wroot">${node(W_[29])}</div>${WJJ[id] ? `<p class="wjj">${WJJ[id].lab || 'Special order, in every category'}</p><div class="wroot">${node(WJJ[id])}</div>` : ''}</div>`;
+  return `<div class="wtree${live ? ' live' : ''}"><div class="wroot">${node(W_[0])}</div><div class="wdown"></div><div class="wpaths">${[0, 1, 2, 3].map(path).join('')}</div><div class="wdown"></div><div class="wroot">${node(W_[29])}</div>${(WJJ[id] || []).map((w, i, l) => `${i && l[i - 1].lab === w.lab ? '' : `<p class="wjj">${w.lab || 'Special order, in every category'}</p>`}<div class="wroot">${node(w)}</div>`).join('')}</div>`;
 }
 const treeTap = e => { const b = e.target.closest('.wn'); if (b){ sfx('click'); b.setAttribute('aria-expanded', b.getAttribute('aria-expanded') !== 'true'); } return !!b; };
 function pauseTree(){ const c = WPN[G.c.id][P.cat]; $('pauseW').innerHTML = `<h3>${c.n}: ${ownW().length} of ${WSLOTS} weapons</h3><p class="catnote">Gold outline: yours. Blue outline: can come up next. Finish any path to unlock the legendary.</p>${treeHTML(G.c.id, P.cat, true)}`; $('pause').scrollTop = 0; }
@@ -3668,6 +3833,7 @@ function recalc(){
   P.cdMul = (1 - (pk.cd || 0)) * Math.pow(.89, pl('cd')) * (1 - rb('cd'));
   P.speed = 120 * (1 + (pk.speed || 0)) * (1 + .13 * pl('speed')) * (1 + .04 * shopLvl('speed')) * (1 + rb('speed'));
   for (const w of P.weapons) if (w.def.fx === 'speed') P.speed *= 1.06 + .01 * w.def.tier;
+  if (P.pb > 0) P.speed *= 1.35; // out of the pits
   const oldMax = P.maxHp; P.maxHp = 120 + (pk.hp || 0) + 35 * pl('hp') + (P.bonusHp || 0) + 10 * shopLvl('hp') + rb('hp');
   if (P.maxHp > oldMax) P.hp += P.maxHp - oldMax;
   P.regen = (pk.regen || 0) + .5 * pl('regen') + rb('regen');
@@ -5427,7 +5593,8 @@ function botMove(){
 let luChoices = [];
 const shuf = a => { for (let i = a.length - 1; i > 0; i--){ const j = (rnd() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function choicesFor(){ // new weapons only ever come from the ones you have
-  const c = G.c, own = ownW(), nw = wOpen(), up = [], card = d => ({k:'w', def:d, lvl:1});
+  const c = G.c, own = ownW(), all = wOpen(), xs = all.filter(d => d.cat === 'J'), up = [], card = d => ({k:'w', def:d, lvl:1}), seen = P.jjo || (P.jjo = []);
+  const X = xs.find(d => !seen.includes(d)) || xs[(rnd() * xs.length) | 0], nw = all.filter(d => d.cat !== 'J' || d === X); // never more than one extra at a time
   for (const w of own) if (w.lvl < 5) up.push({k:'w', def:w.def, lvl:w.lvl + 2});
   for (const [ic, name, t, joke] of c.p){ const p = P.passives.find(x => x.t === t); const mx = PASS[t].max; if (p){ if (p.lvl < mx) up.push({k:'p', t, ic, name, joke, lvl:p.lvl + 1}); } else if (P.passives.length < 4) up.push({k:'p', t, ic, name, joke, lvl:1}); }
   shuf(up);
@@ -5436,7 +5603,7 @@ function choicesFor(){ // new weapons only ever come from the ones you have
   const n = own.length < 2 ? 3 : rnd() < .5 ? 2 : 1, out = leg.concat(fresh.slice(0, n)).slice(0, 3);
   out.push(...up.splice(0, 3 - out.length)); out.push(...fresh.slice(n, n + 3 - out.length));
   if (!out.length) return G.endless ? [{k:'pow'}, {k:'tea'}, {k:'meal'}] : [{k:'tea'}, {k:'meal'}];
-  const J = WJJ[c.id]; if (J && !P.jjo && nw.includes(J)){ P.jjo = 1; if (!out.some(x => x.def === J)) out[Math.min(2, out.length)] = card(J); }
+  if (X && !seen.includes(X)){ seen.push(X); if (!out.some(x => x.def === X)) out[Math.min(2, out.length)] = card(X); } // everybody gets to see each of theirs once
   return leg.length ? out : shuf(out);
 }
 const botPick = l => l.find(c => c.k === 'w' && c.lvl === 1) || l.find(c => c.k === 'w') || l[0];
@@ -5461,7 +5628,7 @@ function renderLU(lock){
     else if (ch.k === 'pow'){ icon = iconURL('💪'); name = 'Extra Practice'; tag = 'Boost'; desc = '+15% damage for every weapon'; }
     else if (ch.k === 'tea'){ icon = iconURL('pass:tea'); name = 'Cup of Tea'; tag = 'Heal'; desc = 'Restore 80 health'; }
     else { icon = iconURL('pass:meal'); name = 'Hearty Meal'; tag = 'Boost'; desc = '+25 max health'; }
-    return `<button data-i="${i}"${cls}${lock ? ' disabled' : ''}><img class="px" src="${icon}" alt=""><div><b>${name}</b><span class="t${tag === 'NEW' || tag === 'LEGENDARY' || tag === 'AT LAST!' || tag === 'LIGHTS OUT!' ? '' : ' lv'}">${tag}</span><p>${desc}</p></div></button>`;
+    return `<button data-i="${i}"${cls}${lock ? ' disabled' : ''}><img class="px" src="${icon}" alt=""><div><b>${name}</b><span class="t${ch.lvl === 1 ? '' : ' lv'}">${tag}</span><p>${desc}</p></div></button>`;
   }).join('');
   $('luReroll').hidden = G.rerolls <= 0;
   $('luReroll').textContent = '🎲 Reroll (' + G.rerolls + ' left)';
@@ -6773,7 +6940,7 @@ function openSheet(id){
     <div><h2>${ltHTML(c.name)}</h2><p class="tag" style="margin:4px 0">${q >= 5 ? '👑 ' + X.quest.title2 : c.role}</p><p style="margin:4px 0"><b style="color:var(--lime)">Perk:</b> ${c.perkText}</p>${dog ? `<p style="margin:4px 0"><b style="color:var(--gold)">Best friend:</b> ${dog.name}</p>` : ''}</div></div>
     <h3>Choose your weapons</h3>${catPick(id, k)}
     <p class="catnote">You keep one category for the whole run, and the other two stay locked. Carry up to ${WSLOTS} weapons. Each one you pick decides which come next.</p>
-    <details class="wdet" id="wDet"${wDetOpen ? ' open' : ''}><summary>See all ${WJJ[id] ? 31 : 30} weapons</summary><p class="catnote">Finish any path to unlock ${WPN[id][k].w[29].name}. Tap a weapon to see what it does.</p><div id="wTree">${wDetOpen ? treeHTML(id, k) : ''}</div></details>
+    <details class="wdet" id="wDet"${wDetOpen ? ' open' : ''}><summary>See all ${30 + (WJJ[id] || []).length} weapons</summary><p class="catnote">Finish any path to unlock ${WPN[id][k].w[29].name}. Tap a weapon to see what it does.</p><div id="wTree">${wDetOpen ? treeHTML(id, k) : ''}</div></details>
     <h3>Special ability</h3><div class="item" style="background:#1d3f8f"><img class="px" src="${iconURL(X.sp.icon)}" alt=""><div><b>${X.sp.name}</b><p>${X.sp.desc} Charges up as you play. When it glows, tap the button or press Space.</p></div></div>
     <h3>Quest: ${X.quest.title} (${q}/5)</h3><p style="margin:0 0 6px;color:var(--silver)">${X.quest.goal}.</p>${chaps}
     ${storySheet(id)}
@@ -6969,7 +7136,7 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = 'a0e51273cf';
+const VER = '494dca7675';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
