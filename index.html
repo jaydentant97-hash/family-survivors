@@ -1210,6 +1210,7 @@ const ACH = [
   {id:'evolve', icon:'✨', name:'Glow Up', d:'Finish a weapon path'},
   {id:'evolve4', icon:'🌟', name:'Living Legend', d:'Get a legendary weapon'},
   {id:'onetwo', icon:'🏁', name:'One-Two Finish', d:'Run over 44 enemies in one race with Hamilton & Leclerc or Norris & Piastri'},
+  {id:'vrline', icon:'🥽', name:'One More Minute', d:'Use the VR headset 7 times in one run, until the whole family is in line'},
   {id:'jumper', icon:'🧶', name:'Back of the Line', d:'Get Jayden\u2019s Jumper 5 times in one run'},
   {id:'combo100', icon:'🔗', name:'On a Roll', d:'Reach a 100 combo'},
   {id:'combo300', icon:'⛓️', name:'Unstoppable', d:'Reach a 300 combo'},
@@ -3071,7 +3072,8 @@ const WTY = {
   jumper:{n:'Special order', d:'', s:{dmg:48, cd:10, radius:102, tick:.3, life:2.4, wear:4}, l:''},
   f1:{n:'Guest drivers', d:'', s:{dmg:96, cd:9.5, count:1, wide:27, speed:560, spray:215}, l:''},
   pit:{n:'Pit crew', d:'', s:{dmg:23, cd:11, count:4, radius:200, reach:32, life:2.8, speed:340}, l:''},
-  sc:{n:'Safety car', d:'', s:{dmg:92, cd:12.5, queue:12, reach:58, life:5}, l:''}
+  sc:{n:'Safety car', d:'', s:{dmg:92, cd:12.5, queue:12, reach:58, life:5}, l:''},
+  vr:{n:'New toy', d:'', s:{dmg:26, cd:14, radius:88, tick:.25, wear:5}, l:''}
 };
 const WFX = {
   burn:{n:'burns', d:'Sets enemies alight.', k:.88}, slow:{n:'slows', d:'Enemies move more slowly.', k:1.08}, stun:{n:'stuns', d:'Stops enemies for a moment.', k:1},
@@ -3126,6 +3128,10 @@ add('andrew', 'ferrari', 'pit', 'Pit Stop Crew', 'Mechanics in red sprint out an
 add('jayden', 'mclaren', 'f1', 'Norris & Piastri', 'Lando Norris (4) and Oscar Piastri (81) run the crowd over in papaya McLaren Formula 1 cars. Jayden is singing the engine noises.');
 add('jayden', 'mclaren', 'pit', 'McLaren Pit Crew', 'Mechanics in papaya sprint out and whack enemies with wheel guns and jacks. Then Jayden leaves the box with a burst of speed.');
 add('jayden', 'mclaren', 'sc', 'Papaya Safety Car', 'It circles Jayden with its lights flashing, and enemies have to queue behind it. Then it turns round and drives through the whole queue.'); }
+// Jo's second extra weapon: the family VR headset, and the family waiting for a turn
+WJJ.jo.push({id:'w-joJ1', key:'joJ1', ci:'jo', cat:'J', i:31, name:'VR Headset', ty:'vr', fx:'stun', tier:2, path:-1, par:-1, kids:[], type:'new', o:{}, icon:'wp:joJ1', art:'q! 2 7 20 10 w;f 4 9 16 6 k;q 5 10 5 4 c;q 14 10 5 4 p;d w 6 10 15 10;f 10 15 4 2 k;f 6 5 12 2 k;f 9 4 6 1 s;d g 19 8;l! 2 23 5 19 2 w;l! 21 23 18 19 2 w;l 0 20 3 17 1 c;l 23 20 20 17 1 p', col:'#41e0ff', mv:'', tag:'MY TURN!', lab:'New toy, in every category', ss:{},
+  desc:'Jo charges around swinging at things nobody else can see. Nothing can hurt Jo until the headset comes off. The family would like a turn.',
+  up:['\u201cOne more minute!\u201d Jo plays a little longer, swings wider and is ready 14% sooner', 'BOSS MODE! Jo grows to double size, swings much wider and stomps enemies off their feet. Ready 14% sooner']});
 const wDef = key => { const m = /^([a-z]+)([ABCJ])(\d+)$/.exec(key); return m[2] === 'J' ? WJJ[m[1]][+m[3]] : WPN[m[1]][m[2]].w[+m[3]]; };
 const catOf = id => { const k = (settings.cat || {})[id]; return CATS.includes(k) ? k : 'A'; };
 const setCat = (id, k) => { settings.cat = Object.assign({}, settings.cat, {[id]:k}); saveAll(); };
@@ -3164,6 +3170,7 @@ function wst(w){
   if (t === 'f1'){ s.wide *= A; s.spray *= A; }
   if (t === 'pit'){ s.reach *= A; s.radius *= A; }
   if (t === 'sc'){ s.queue += 4 * n2; s.reach *= A; }
+  if (t === 'vr'){ s.radius *= (1 + .12 * n2) * (L >= 5 ? 1.3 : 1) * A; s.wear += .5 * n2; }
   if (t === 'jumper'){ s.radius *= (1 + .14 * n2) * A; s.wear += .6 * n2; }
   return s;
 }
@@ -3224,6 +3231,7 @@ function fireNew(w, dt){
   const s = w.s, d = w.def, t = d.ty; w.t -= dt; if (w.shT > 0) w.shT -= dt; if (w.hp > 0) w.hp -= dt;
   if (t === 'companion') return;
   if (t === 'jumper'){ jjFire(w, dt); return; }
+  if (t === 'vr'){ vrFire(w, dt); return; }
   if (t === 'f1'){ f1Fire(w, dt); return; }
   if (t === 'pit'){ pitFire(w, dt); return; }
   if (t === 'sc'){ scFire(w, dt); return; }
@@ -3460,7 +3468,7 @@ function jjTalk(){
   for (const p of players){
     if (!p.jq || p.gone || p.say) continue; const m = p.jq.find(q => G.t >= q.a && G.t <= q.b); if (!m) continue;
     const x = sx(p.x), y = sy(p.y); if (x < -8 || y < -8 || x > W + 8 || y > H + 14) continue;
-    const f = m.who ? 13 : 0, w = m.x.length * 4 + 4 + f, h = f ? 14 : 11, by = Math.max(2, y - (MP && p !== ME ? 30 : 20) - h - (G.t - m.a < .12 ? 2 : 0)), bx = clamp(x - w / 2 | 0, 2, W - w - 2);
+    const f = m.who ? 13 : 0, w = m.x.length * 4 + 4 + f, h = f ? 14 : 11, by = Math.max(2, y - (MP && p !== ME ? 30 : 20) - vrUp(p) - h - (G.t - m.a < .12 ? 2 : 0)), bx = clamp(x - w / 2 | 0, 2, W - w - 2);
     ctx.fillStyle = C.night; ctx.fillRect(bx - 1, by - 1, w + 2, h + 2); ctx.fillStyle = f ? '#dcfcff' : C.white; ctx.fillRect(bx, by, w, h); if (!f) ctx.fillRect(clamp(x - 1, bx + 1, bx + w - 4), by + h, 3, 2); else ctx.drawImage(heroHead(m.who), bx + 1, by + 1);
     tiny(ctx, m.x, bx + 3 + f, by + (f ? 5 : 3), C.night);
   }
@@ -3697,8 +3705,80 @@ function gcTalk(vis){
   const e = GC.e, w = GC.x.length * 4 + 4, x = sx(e.x), bx = clamp(x - w / 2 | 0, 2, W - w - 2), by = Math.max(2, sy(e.y) - 32 - (G.t - GC.t < .12 ? 2 : 0)); if (!onScreen(e.x, e.y, 10)) return;
   ctx.fillStyle = C.night; ctx.fillRect(bx - 1, by - 1, w + 2, 11); ctx.fillStyle = '#ffd9d0'; ctx.fillRect(bx, by, w, 9); ctx.fillRect(clamp(x - 1, bx + 1, bx + w - 4), by + 9, 3, 2); tiny(ctx, GC.x, bx + 3, by + 2, C.night);
 }
+/* ---------- Jo's VR headset: Jo charges around, and the line for a turn gets longer every time ---------- */
+const VRQ = ['jayden', 'sarah', 'nick', 'ellen', 'james', 'andrew', 'jane']; // the order in which the family lines up
+const VRL = {
+  go:['TAKE THAT, DRAGON!', 'SO REALISTIC!', 'BACK, SPACE BEES!', 'I CAN SMELL THE LAVA!', 'BOW TO QUEEN JO!', 'WHO PUT A TROLL HERE?', 'NEW HIGH SCORE!'],
+  ask:{
+    jayden:[['MY TURN YET?', 'ONE MORE MINUTE!'], ['AND MY JUMPER?', 'BACK OF BOTH LINES!'], ["I'M GOOD AT WAITING", 'YOU HAD PRACTICE']],
+    sarah:[['WE TAKE TURNS, JO', 'I AM TAKING A TURN'], ['HANDS UP FOR A GO!', 'MINE ARE BUSY']],
+    nick:[["I'VE BEEN HERE SINCE LUNCH", 'IT IS STILL LUNCH'], ['1, 2, 3, 4, MY TURN!', 'YOU MISSED A BEAT']],
+    ellen:[["DINNER'S READY, JO!", 'SAVE ME SOME!'], ['DAISY WANTS A GO', 'DAISY CAN WAIT']],
+    james:[['PERMISSION TO PLAY?', 'DENIED, SAILOR'], ['IT IS MY WATCH NOW', 'NICE WATCH']],
+    andrew:[['IT NEEDS CHARGING', "NO IT DOESN'T!"], ['I CAN MAKE IT FASTER', "DON'T TOUCH IT!"]],
+    jane:[['HOW DOES SHARING FEEL?', 'TERRIBLE'], ["LET'S TALK ABOUT LIMITS", 'THERE ARE 99 LEVELS']]},
+  end:[['BATTERY FLAT. SORRY!', 'EVERY TIME!'], ['OOPS! ALL GONE.', 'NOOO!'], ['RIGHT! WHO WAS NEXT?', 'ME! SINCE TUESDAY!'], ['IT JUST NEEDS A CHARGE', 'YOU SAID THAT BEFORE'], ['SAME TIME TOMORROW?', 'WE LIVE HERE NOW']],
+  see:['DRAGON', 'SPACE BEE', 'TROLL KING', 'LASER SHARK', 'EVIL WIZARD', 'MEGA SPIDER', 'ROBO DINO', 'NINJA GHOST', 'LAVA SLUG', 'FINAL BOSS?']
+};
+function vrFire(w, dt){
+  const s = w.s, R = s.radius, boss = w.lvl >= 5; if (w.T === undefined){ w.T = s.cd; w.t = s.cd * .35; w.n = 0; w.tr = []; }
+  if (P.vr > 0){
+    P.vr -= dt; P.invSp = Math.max(P.invSp || 0, .1); w.t = s.cd; w.tt -= dt;
+    const q = w.tr[0]; if (hyp(P.x - q[0], P.y - q[1]) > 7){ w.tr.unshift([P.x, P.y]); w.tr.pop(); }
+    if (w.tt <= 0){ w.tt += s.tick; w.sw++; if (w.sw % 2) sfx('whoosh'); query(P.x, P.y, R + 30, e => { const dx = e.x - P.x, dy = e.y - P.y; if (dx * dx + dy * dy < Math.pow(R + e.r * .5, 2)) wHit(w, e, s.dmg, dx, dy, .7); }); }
+    if (boss && (w.st = (w.st || 0) - dt) <= 0){ w.st = .5; const Q = R * 1.35; gfx.push({k:'pop', x:P.x, y:P.y + 14, r:Q, t:.3, m:.3, col:'#ffd9a0'}); sfx('kick'); query(P.x, P.y, Q + 30, e => { const dx = e.x - P.x, dy = e.y - P.y, d2 = dx * dx + dy * dy; if (d2 >= R * R && d2 < Math.pow(Q + e.r * .5, 2)) wHit(w, e, s.dmg * .5, dx, dy, 1.6); }); }
+    if (P.vr <= 0){ P.vr = 0; w.T = w.t = s.cd; w.le = G.t; recalc(); burst(P.x, P.y - 8, 14, w.def.col); sfx('powerdown'); if (w.n < 5 || w.n % 2){ const l = VRL.end[(w.n - 1) % VRL.end.length]; jjSay('jo', l[0]); jjSay(VRQ[(w.n - 1) % 7], l[1]); } }
+    return;
+  }
+  if (w.t > 0) return; if (!nearest(P.x, P.y, 230)){ w.t = .2; return; }
+  P.vr = s.wear; w.tt = .08; w.sw = 0; w.st = .3; w.on = G.t; w.tr = []; for (let i = 0; i < 64; i++) w.tr.push([P.x - P.face * 7 * i, P.y + Math.min(i, 8)]); recalc();
+  const a = VRQ[w.n % 7], l = VRL.ask[a][Math.floor(w.n / 7) % VRL.ask[a].length]; if (boss) banner('BOSS MODE!', 1.4);
+  if (w.n < 7 || w.n % 2){ jjSay('jo', VRL.go[w.n % 7]); jjSay(a, l[0]); jjSay('jo', l[1]); } w.n++; if (w.n === 7) unlock('vrline');
+  sfx('sparkle'); burst(P.x, P.y - 8, 18, w.def.col); G.shake = Math.max(G.shake, boss ? .12 : 0);
+}
+/* looks */
+let vrWear = null; const vrSpr = () => vrWear || (vrWear = (() => { const L = Object.assign({}, LOOKS.jo, {item:null}), fr = [0, 1, 2].map(f => { const c = charSprite(L, f), x = c.getContext('2d'), R = penOf(x), u = f ? 1 : 0;
+  R(2, 5 + u, 5, 2, '#2a2c38'); R(3, 5 + u, 2, 1, '#4c5062'); R(5, 4 + u, 8, 5, '#f4f7fc'); R(5, 8 + u, 8, 1, '#aab4c6'); R(5, 4 + u, 8, 1, '#ffffff'); R(11, 4 + u, 3, 5, '#20222e'); R(11, 4 + u, 3, 1, '#3c4054'); R(12, 6 + u, 1, 1, '#41e0ff'); R(7, 6 + u, 2, 1, '#41e0ff'); R(8, 9 + u, 3, 1, '#7a2020'); return outline(c); }); return {r:fr, l:fr.map(flipH), w:fr.map(f => tint(f, C.white))}; })());
+const vrW = p => p.weapons.find(w => w.def.ty === 'vr');
+function vrSize(p = P){ // Boss mode: up to double size, and back
+  if (!(p.vr > 0)) return 1; const w = vrW(p); if (!w || w.lvl < 5) return 1; const a = G.t - w.on; return a < .12 ? 1.25 : a < .24 ? 1.6 : p.vr < .1 ? 1.25 : p.vr < .2 ? 1.6 : 2;
+}
+const vrUp = p => Math.round((vrSize(p) - 1) * 24); // how much taller that makes Jo
+function vrFloor(p){ // the glowing play area
+  const w = vrW(p); if (!w || !w.s) return; const R = Math.round(w.s.radius * Z * Math.min(1, (G.t - w.on) * 5)), x = sx(p.x), y = sy(p.y) + 4; if (R < 4 || p.vr < 1 && Math.floor(G.t * 10) % 2) return;
+  ctx.globalAlpha = .3; pDisc(ctx, x, y, R, '#10204a'); ctx.fillStyle = '#41e0ff'; ctx.globalAlpha = .32; const g = 26; // the grid stays on the ground
+  for (let k = Math.ceil((p.x - R / Z) / g); k * g < p.x + R / Z; k++){ const a = sx(k * g) - x, h = Math.sqrt(Math.max(0, R * R - a * a)) | 0; ctx.fillRect(x + a, y - h, 1, h * 2); }
+  for (let k = Math.ceil((p.y - R / Z) / g); k * g < p.y + R / Z; k++){ const a = sy(k * g) - y + 4, h = Math.sqrt(Math.max(0, R * R - a * a)) | 0; ctx.fillRect(x - h, y + a, h * 2, 1); }
+  ctx.globalAlpha = .8; pRing(ctx, x, y, R, '#41e0ff'); ctx.globalAlpha = 1;
+}
+function vrLine(front){ // everybody else, waiting behind Jo
+  const w = P.weapons.length && vrW(P); if (!w || !w.tr || !w.tr.length || w.on === undefined) return; const on = P.vr > 0, gone = on ? 0 : G.t - w.le; if (gone > 1.1 || gone < 0) return;
+  const who = VRQ.filter(id => !players.some(p => p._c.id === id && !p.gone)).slice(0, Math.min(w.n, 7)), age = G.t - w.on, big = vrSize() > 1.5 ? 24 : 0, l = [];
+  who.forEach((id, i) => { let d = 50 + big + i * 32 + Math.max(0, .5 + i * .07 - age) * 330 + gone * 120, a = [P.x, P.y], b = a, k = 0; for (; k < w.tr.length; k++){ b = w.tr[k]; const m = hyp(b[0] - a[0], b[1] - a[1]); if (d <= m || k === w.tr.length - 1){ const q = m ? Math.min(1, d / m) : 0; b = [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q]; break; } d -= m; a = b; } l.push([id, b[0], b[1], (a[0] >= b[0] ? 1 : -1) * (gone ? -1 : 1), i]); });
+  for (const [id, x, y, f, i] of l.sort((a, b) => a[2] - b[2])){
+    if ((y > P.y + 2) !== front || !onScreen(x, y, 20)) continue; const S_ = SPR[id], go = P.moving || gone || age < .5 + i * .07, im = (f > 0 ? S_.r : S_.l)[go ? [1, 0, 2, 0][Math.floor(G.t * 9 + i) % 4] : Math.floor(G.t * 3 + i * .7) % 3 ? 0 : 1], X = sx(x), Y = sy(y);
+    ctx.globalAlpha = clamp(1.1 - gone, 0, 1); shadow(x, y + 21, 6); ctx.drawImage(im, X - im.width / 2 | 0, Y - im.height / 2 | 0);
+    if (!i && on && age > .6){ ctx.fillStyle = C.night; ctx.fillRect(X - 10, Y - 23, 20, 9); ctx.fillStyle = '#ffd45a'; ctx.fillRect(X - 9, Y - 22, 18, 7); tiny(ctx, 'NEXT', X - 8, Y - 21, C.night); }
+  } ctx.globalAlpha = 1;
+}
+function vrHero(w){ // the battery, then the swinging controllers and what Jo thinks is out there
+  if (w.T === undefined) return; const on = P.vr > 0, x = sx(P.x), y = sy(P.y), k = on ? clamp(P.vr / w.s.wear, 0, 1) : clamp(1 - w.t / w.T, 0, 1), up = P.weapons.some(o => o.def.ty === 'jumper') ? 18 : 4, vk = vrSize(), low = on || G.t - w.le < 1.1, bx = low ? x - 8 : x + (P.face > 0 ? -28 : 10), by = low ? y + 15 : y - up; // under Jo's feet while there is a line
+  ctx.fillStyle = C.night; ctx.fillRect(bx - 1, by - 1, 18, 9); ctx.fillRect(bx + 17, by + 1, 2, 5); ctx.fillStyle = '#dfe6f2'; ctx.fillRect(bx, by, 16, 7); ctx.fillStyle = '#20222e'; ctx.fillRect(bx + 1, by + 1, 14, 5); ctx.fillStyle = on ? (k < .3 ? '#ff4a50' : '#41e0ff') : '#4ad86a'; ctx.fillRect(bx + 2, by + 2, Math.round(12 * k), 3);
+  vrLine(true); if (!on) return;
+  const R = w.s.radius * Z, u = clamp(1 - w.tt / w.s.tick, 0, 1), sd = w.sw % 2 ? 1 : -1, cy = y - (vk > 1 ? 8 : 1);
+  for (let i = 0; i < 2; i++){
+    const a = i * Math.PI + sd * (-1.35 + 2.7 * u), col = i ? '#ff5cc8' : '#41e0ff'; ctx.fillStyle = col;
+    for (let j = 0; j < 12; j++){ const b = a - sd * j * .1; if (sd * (b - i * Math.PI) < -1.35) break; ctx.globalAlpha = (1 - j / 12) * .75; for (let r = R * (.5 + j * .02); r < R; r += 4) ctx.fillRect(Math.round(x + Math.cos(b) * r) - 1, Math.round(cy + Math.sin(b) * r) - 1, 3, 3); }
+    ctx.globalAlpha = 1; const h = 11 * vk, hx = Math.round(x + Math.cos(a) * h), hy = Math.round(cy + 3 + Math.sin(a) * h * .8), ex = Math.round(x + Math.cos(a) * (h + 6 * vk)), ey = Math.round(cy + 3 + Math.sin(a) * (h * .8 + 6 * vk));
+    ctx.fillStyle = C.night; bLine(hx, hy, ex, ey, 5); ctx.fillStyle = '#f4f7fc'; bLine(hx, hy, ex, ey, 3); ctx.fillStyle = col; ctx.fillRect(ex - 1, ey - 1, 3, 3);
+  }
+  let n = 0, last = null; for (const e of enemies){ if (n > 1) break; if (e.dead || hyp(e.x - P.x, e.y - P.y) > w.s.radius + 70 || hyp(e.x - P.x, e.y - P.y) < 50 || !onScreen(e.x, e.y, -20) || last && Math.abs(sy(e.y) - last) < 26) continue; // a label on a couple of them
+    n++; if (!e.vl) e.vl = VRL.see[(vrnd() * VRL.see.length) | 0]; const q = e.vl, X = sx(e.x), Y = sy(e.y), r = Math.round(e.r * Z) + 5; last = Y; ctx.fillStyle = '#7dffb0'; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]){ ctx.fillRect(a < 0 ? X - r : X + r - 4, Y + b * r, 5, 1); ctx.fillRect(X + a * r, b < 0 ? Y - r : Y + r - 4, 1, 5); }
+    const tw = q.length * 4 + 3, tx = clamp(X - (tw >> 1), 1, W - tw - 1); ctx.globalAlpha = .85; ctx.fillStyle = '#0c2a24'; ctx.fillRect(tx, Y - r - 9, tw, 7); ctx.globalAlpha = 1; tiny(ctx, q, tx + 2, Y - r - 8, '#7dffb0'); }
+}
 function addNew(def){
   if (def.team){ banner(def.ty === 'f1' ? f1T(def).who + ' are on the grid!' : def.ty === 'pit' ? 'The pit crew is ready!' : 'Safety car on standby!', 2.2); sfx('ready'); return; }
+  if (def.ty === 'vr'){ banner('Jo found the VR headset!', 2.2); sfx('sparkle'); return; }
   if (def.ty === 'jumper'){ banner(def.ci === 'jo' ? 'Casting on: Jayden\u2019s Jumper' : 'Jo finally finished it!', 2.2); sfx('cosy'); return; }
   if (def.ty === 'companion') for (let i = def.fx === 'echo' ? 2 : 1; i > 0; i--) pets.push({o:P, w:P.weapons[P.weapons.length - 1], x:P.x - 20 - i * 9, y:P.y + 10, face:1, tgt:null, cd:0, anim:0, bite:0, moving:false});
   if (def.tier === 3){ G.evos++; banner('Path finished: ' + def.name + '!', 2.2); sfx('evolve'); G.shake = .3; burst(P.x, P.y, 40, C.gold); burst(P.x, P.y, 20, C.white); unlock('evolve'); questScan(); }
@@ -3735,6 +3815,7 @@ function drawZoneNew(z){
   const im = wArt(z.w.def.key, z.tr ? 12 : 16); ctx.globalAlpha = (z.tr ? .75 : .95) * k; ctx.drawImage(im, x - im.width / 2 | 0, y - im.height / 2 - (z.tr ? 0 : Math.round(Math.abs(Math.sin(age * 3)) * 2)) | 0); ctx.globalAlpha = 1;
 }
 function drawGearLow(){ // on the ground, behind the enemies
+  for (const p of players) if (p.vr > 0 && !p.gone && !p.out) vrFloor(p);
   f1Low();
   for (const g of gear){
     if (!onScreen(g.x, g.y, 70)) continue; const x = sx(g.x), y = sy(g.y), d = g.w.def;
@@ -3773,7 +3854,7 @@ function drawProjNew(p){
   const im = wArt(d.key, 12); if (p.k === 'b' && d.mv !== '>') drawRot(im, p.x, p.y, p.rot); else wMove(w, im, p.x, p.y, Math.atan2(p.vy, p.vx), G.t + p.y * .01);
 }
 function drawHeroNew(w){ // circling things and shields around the hero P
-  const d = w.def, s = w.s; if (d.ty === 'jumper'){ jjHero(w); return; } if (d.ty === 'f1'){ f1Hero(w); return; } if (d.ty === 'pit'){ raceSign(w, 'BOX', w.def.col, w.on > 0); if (P.pb > 0) for (let i = 0; i < 5; i++){ ctx.fillStyle = i % 2 ? C.white : w.def.col; ctx.fillRect(sx(P.x) - P.face * (9 + (vrnd() * 16 | 0)) - 4, sy(P.y) - 9 + i * 5, 8, 1); } return; } if (d.ty === 'sc'){ raceSign(w, 'SC', '#ffd45a', gear.some(g => g.k === 'sc' && g.w === w)); return; }
+  const d = w.def, s = w.s; if (d.ty === 'jumper'){ jjHero(w); return; } if (d.ty === 'vr'){ vrHero(w); return; } if (d.ty === 'f1'){ f1Hero(w); return; } if (d.ty === 'pit'){ raceSign(w, 'BOX', w.def.col, w.on > 0); if (P.pb > 0) for (let i = 0; i < 5; i++){ ctx.fillStyle = i % 2 ? C.white : w.def.col; ctx.fillRect(sx(P.x) - P.face * (9 + (vrnd() * 16 | 0)) - 4, sy(P.y) - 9 + i * 5, 8, 1); } return; } if (d.ty === 'sc'){ raceSign(w, 'SC', '#ffd45a', gear.some(g => g.k === 'sc' && g.w === w)); return; }
   if (d.ty === 'orbit') for (let k = 0; k < (d.fx === 'echo' ? 2 : 1); k++) for (let i = 0; i < s.count; i++){ const a = (k ? -w.ang : w.ang) + i / s.count * TAU, R = s.radius * wBig(w) * (k ? 1.5 : 1), x = P.x + Math.cos(a) * R, y = P.y + Math.sin(a) * R, im = wArt(d.key, 12); if (d.mv === '/') drawRot(im, x, y, a + Math.PI * .75); else if (d.mv === '@') drawRot(im, x, y, a * 2); else if (d.mv === '>') drawRot(im, x, y, a + Math.PI / 2); else drawSprite(im, x, y); }
   if (d.fx === 'shield' && !(w.shT > 0)){ ctx.globalAlpha = .5 + .2 * Math.sin(G.t * 4); pRing(ctx, sx(P.x), sy(P.y), 16, d.col); for (let i = 0; i < 6; i++){ const a = G.t * 1.6 + i * TAU / 6; ctx.fillStyle = C.white; ctx.fillRect(sx(P.x) + Math.round(Math.cos(a) * 16), sy(P.y) + Math.round(Math.sin(a) * 16), 1, 1); } ctx.globalAlpha = 1; }
 }
@@ -3834,6 +3915,7 @@ function recalc(){
   P.speed = 120 * (1 + (pk.speed || 0)) * (1 + .13 * pl('speed')) * (1 + .04 * shopLvl('speed')) * (1 + rb('speed'));
   for (const w of P.weapons) if (w.def.fx === 'speed') P.speed *= 1.06 + .01 * w.def.tier;
   if (P.pb > 0) P.speed *= 1.35; // out of the pits
+  if (P.vr > 0) P.speed *= 1.3; // headset on, no idea where the couch is
   const oldMax = P.maxHp; P.maxHp = 120 + (pk.hp || 0) + 35 * pl('hp') + (P.bonusHp || 0) + 10 * shopLvl('hp') + rb('hp');
   if (P.maxHp > oldMax) P.hp += P.maxHp - oldMax;
   P.regen = (pk.regen || 0) + .5 * pl('regen') + rb('regen');
@@ -5702,7 +5784,7 @@ function drawSquad(s){
 function drawHero(){ // the hero P with everything that moves around them
   if (P.out){ drawOut(); return; }
   drawBuddies();
-  const fr = P.moving ? [1,0,2,0][Math.floor(P.anim * 8) % 4] : 0, sp = P.jw > 0 ? jjSpr() : SPR[G.c.id];
+  const fr = P.moving ? [1,0,2,0][Math.floor(P.anim * 8) % 4] : 0, sp = P.jw > 0 ? jjSpr() : P.vr > 0 ? vrSpr() : SPR[G.c.id], vk = vrSize(); vrLine(false);
   let pimg = P.face > 0 ? sp.r[fr] : sp.l[fr];
   if (P.inv > 0 && Math.floor(G.t * 30) % 2) pimg = sp.w[fr];
   shadow(P.x, P.y + 21, 6);
@@ -5710,10 +5792,12 @@ function drawHero(){ // the hero P with everything that moves around them
   if (fx.therapy){ ctx.globalAlpha = .25 + .1 * Math.sin(G.t * 3); for (let i = 0; i < fx.therapy.rings; i++) pRing(ctx, sx(fx.therapy.x), sy(fx.therapy.y), (95 + i * 36) * Z, C.pink); ctx.globalAlpha = 1; }
   if (fx.solo){ ctx.globalAlpha = .5 + .3 * Math.sin(G.t * 20); pRing(ctx, sx(P.x), sy(P.y), 15 + Math.sin(G.t * 12) * 2, C.gold); pRing(ctx, sx(P.x), sy(P.y), 17, C.orange); ctx.globalAlpha = 1; }
   if (fx.jumper){ ctx.globalAlpha = .3; pDisc(ctx, sx(P.x), sy(P.y), 17, C.pink); ctx.globalAlpha = .9; for (let i = 0; i < 16; i++){ const a = i / 16 * TAU + G.t * 2; ctx.fillStyle = i % 2 ? C.pink : '#c04a9a'; ctx.fillRect(sx(P.x) + Math.round(Math.cos(a) * 17) - 1, sy(P.y) + Math.round(Math.sin(a) * 17) - 1, 3, 3); } ctx.globalAlpha = 1; }
+  if (vk > 1){ ctx.save(); ctx.translate(sx(P.x), sy(P.y) + 12); ctx.scale(vk, vk); ctx.translate(-sx(P.x), -sy(P.y) - 12); }
   ctx.drawImage(pimg, sx(P.x) - pimg.width/2 | 0, sy(P.y) - pimg.height/2 | 0);
   const hat = hatFor(G.c.id); if (hat){ const hi = emo(hat.icon, 10).n; ctx.drawImage(hi, sx(P.x) - hi.width/2 | 0, sy(P.y) - pimg.height/2 + (fr ? 1 : 0) + (hat.id === 'grad' || hat.id === 'crown' ? 1 : 3) - hi.height | 0); }
+  if (vk > 1) ctx.restore();
   const spIc = fx.solo ? '🎸' : fx.jumper ? '🧶' : null;
-  if (spIc){ const si = emo(spIc, 9).n; ctx.drawImage(si, sx(P.x) - si.width/2 | 0, sy(P.y) - pimg.height/2 - si.height - 4 + Math.round(Math.sin(G.t * 8) * 1.5) | 0); }
+  if (spIc){ const si = emo(spIc, 9).n; ctx.drawImage(si, sx(P.x) - si.width/2 | 0, sy(P.y) - pimg.height/2 - si.height - 4 - vrUp(P) + Math.round(Math.sin(G.t * 8) * 1.5) | 0); }
   for (const w of P.weapons) if (w.def.ty) drawHeroNew(w);
   // orbit items
   for (const w of P.weapons) if (w.def.type === 'orbit'){
@@ -5750,7 +5834,7 @@ function drawTags(){
     if (p.gone === 2) continue;
     const x = sx(p.x), y = sy(p.y), t = nameTag(p), low = p.down > 0;
     if (p === ME || (x > -8 && y > -8 && x < W + 8 && y < H + 14)){
-      const ty = y - (low ? 18 : 27);
+      const ty = y - (low ? 18 : 27) - vrUp(p);
       if (p !== ME || low) ctx.drawImage(t, x - t.width / 2 | 0, ty);
       if (p !== ME && !low && !p.gone){ const w = 18, k = clamp(p.hp / p.maxHp, 0, 1); ctx.fillStyle = C.night; ctx.fillRect(x - w / 2 - 1, ty + 9, w + 2, 4); ctx.fillStyle = k < .3 ? C.red : k < .6 ? C.gold : C.green; ctx.fillRect(x - w / 2, ty + 10, Math.round(w * k), 2); }
       if (p.say){ const m = SHOUTS[p.say.i].toUpperCase(), w = m.length * 4 + 5, by = ty - 13 - (p.say.t > 2.4 ? 2 : 0), bx = clamp(x - w / 2 | 0, 2, W - w - 2); ctx.fillStyle = C.night; ctx.fillRect(bx - 1, by - 1, w + 2, 13); ctx.fillStyle = C.white; ctx.fillRect(bx, by, w, 11); ctx.fillRect(x - 1, by + 11, 3, 2); tiny(ctx, m, bx + 3, by + 3, C.night); }
@@ -7136,7 +7220,7 @@ function qrCanvas(text, k){
   return c;
 }
 /* ---------- connecting phones: free public matchmaking finds the others, then the phones talk to each other directly ---------- */
-const VER = '494dca7675';
+const VER = '140657ef80';
 const NC = Object.assign({peer:'wss://0.peerjs.com/peerjs', mqtt:['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ice:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}], direct:true}, window.FSNET || {});
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LET[b % LET.length]).join('');
 const okCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
