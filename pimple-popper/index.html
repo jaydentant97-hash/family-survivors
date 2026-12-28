@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pore decisions</title>
-<meta name="claude:search" content="A realistic pimple popping game. Work through a patch of skin crowded with pimples, from crops of small whiteheads to pressurised boils, deep cysts and a three-headed monster, then wipe up the mess with cotton pads. Skin stretches, folds and trembles as you squeeze, then tears open and bursts with force: jets, ripples through the skin, splats on the mirror, and stubborn cores that slip out with their roots. An extraction or ASMR style simulator for phone or mouse.">
+<meta name="claude:search" content="A realistic pimple popping game. Work through a patch of skin crowded with pimples and cysts, from crops of small whiteheads to pressurised boils, sealed cysts and a three-headed monster, then wipe up the mess with cotton pads. Squeeze with your fingers or lance with a scalpel knife. Skin stretches, folds and trembles, then tears open and bursts with force: gushing streams you aim, chain reactions, splats on the mirror, and stubborn cores and sacs that slip out whole. An extraction or ASMR style simulator for phone or mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#d9a78c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,7 +24,7 @@ header{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(12p
 header>*{pointer-events:auto}
 .tray{background:var(--enamel);border-radius:22px;box-shadow:0 1px 0 #fff inset,0 0 0 1px var(--rim),0 8px 22px -8px #5a2a1c88}
 #goals{display:flex;height:44px;padding:0 5px;margin-inline:auto}
-#goals button{display:flex;align-items:center;gap:6px;padding:0 9px;height:44px;font-variant-numeric:tabular-nums}
+#goals button{display:flex;align-items:center;gap:5px;padding:0 7px;height:44px;font-variant-numeric:tabular-nums}
 #goals svg{width:18px;height:18px;flex:none}
 #goals .ok{color:var(--done)}
 #goals .bump{animation:bump .45s cubic-bezier(.2,1.6,.4,1)}
@@ -34,10 +34,12 @@ header>*{pointer-events:auto}
 footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);display:grid;justify-items:center;gap:10px;padding:0 12px;pointer-events:none}
 #coach{background:#0e2a33e8;color:#fff;border-radius:16px;padding:9px 15px;max-width:min(430px,100%);text-align:center;transition:opacity .25s,transform .25s}
 #coach.off{opacity:0;transform:translateY(6px)}
-#dock{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px;width:min(330px,100%);pointer-events:auto}
+#dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;width:min(366px,100%);pointer-events:auto}
 #dock button{position:relative;height:62px;border-radius:17px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;color:var(--soft)}
 #dock svg{width:29px;height:29px}
 #dock [aria-pressed=true]{background:var(--glove);color:#fff}
+#dock .nudge{animation:nudge 1s ease-in-out 5}
+@keyframes nudge{50%{box-shadow:0 0 0 3px var(--glove);transform:translateY(-4px)}}
 #dirt{position:absolute;right:17px;top:7px;width:11px;height:11px;border-radius:50%;background:#e0bf62;box-shadow:0 0 0 2px var(--enamel);transform:scale(0);transition:transform .2s}
 .sheet{position:fixed;inset:0;display:grid;place-items:end center;padding:16px 12px calc(env(safe-area-inset-bottom,0px) + 14px);background:#3b150c55}
 .sheet>div{width:min(430px,100%);max-height:100%;overflow:auto;border-radius:26px;padding:24px 22px 18px}
@@ -57,6 +59,8 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 .opt input{margin:0;accent-color:var(--glove)}
 .opt input:not([switch]){width:22px;height:22px}
 #hap{position:fixed;left:-99px;top:0;opacity:0;pointer-events:none}
+@media(max-width:379px){#goals{padding:0 3px}#goals button{padding:0 5px;gap:3px;font-size:13px}#goals svg{width:16px;height:16px}}
+@media(max-width:339px){header{gap:5px}#goals button{padding:0 3px;gap:2px;font-size:12px}#goals svg{width:13px;height:13px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #how .big,#end .big{position:sticky;bottom:0;box-shadow:0 -10px 12px 2px #fbfdfd,0 24px 0 4px #fbfdfd}
 </style>
@@ -74,6 +78,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <div id="coach" class="off" role="status"></div>
   <div class="tray" id="dock" role="group" aria-label="Tools">
     <button id="t-fingers" aria-pressed="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.500c5-.6 8.500 1.600 10.200 5.100 1 2.200-1.600 4.200-3.300 2.600C8 13.400 6 12.800 3 12.900"/><path d="M29 7.500c-5-.6-8.500 1.600-10.200 5.100-1 2.200 1.600 4.200 3.300 2.600 1.900-1.800 3.900-2.400 6.900-2.300"/><path d="M8.500 25c2-4.300 4.600-6.300 7.500-6.300s5.500 2 7.500 6.300"/><circle cx="16" cy="18.200" r="1.900" fill="currentColor" stroke="none"/></svg>Fingers</button>
+    <button id="t-knife" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 4.500c7.500.2 12.300 3 15 8.300l-4.300 4.300c-4.700-3-8.300-7-10.700-12.600z" fill="currentColor" stroke-width="1.400"/><path d="M18 16.800L27.200 26" stroke-width="5"/></svg>Knife</button>
     <button id="t-loop" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"><ellipse cx="10.500" cy="10" rx="5" ry="6" transform="rotate(-40 10.500 10)"/><path d="M14.800 14.600L27 28"/></svg>Loop</button>
     <button id="t-pad" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200"><circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="7" stroke-dasharray="1.200 3.200" stroke-linecap="round"/></svg>Pad<i id="dirt"></i></button>
   </div>
@@ -81,9 +86,11 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 <section class="sheet" id="how" hidden><div class="tray" role="dialog" aria-labelledby="howT">
   <h1 id="howT">Pore decisions</h1>
   <p><b>Squeeze.</b> Press beside a pimple and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
-  <p><b>Small ones</b> go in one squeeze. Press right on them, one after another.</p>
+  <p><b>Small ones</b> go in one squeeze. Press right on them, one after another. Leave a crop alone and it ripens and turns shiny. A big burst nearby sets off every ripe one in a chain.</p>
   <p><b>Big ones</b> are under pressure. Pinch across the long side with short, steady pulses, and let go in between. The more pressure you build, the harder they go. Build it almost perfectly and it hits the mirror.</p>
-  <p><b>Cores.</b> Big ones end with a core stuck in the split. Squeeze it up, let go, and go again until it slips out.</p>
+  <p><b>Gush.</b> When it bursts, keep squeezing and the stream keeps coming. Press harder to throw it further, and turn your fingers to aim it.</p>
+  <p><b>Knife.</b> Draw it across a cyst or pimple to open it, then press beside the cut to squeeze it out. Pale cysts are sealed and only open this way. Squeeze one tight first, then cut, and it all goes at once.</p>
+  <p><b>Cores and sacs.</b> The last thing out gets stuck in the opening. Squeeze it up, let go, and go again until it slips out whole.</p>
   <p><b>Tools.</b> Loop pops small ones and helps with a stubborn core. Pad to wipe. Tap Pad again for a fresh one.</p>
   <p><b>Moving.</b> Swipe the skin, or tap a goal at the top to jump to the next one.</p>
   <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
@@ -223,7 +230,7 @@ precision highp float;precision highp int;out vec4 o;
 uniform sampler2D tDet,tBase,tP,tW,tFilm;
 uniform vec2 uRes,uView,uCam,uWorld,uTone;uniform float uSc,uT;
 uniform int uN,uHn;
-uniform vec4 uB0[16],uB1[16],uB2[16]; // x y R height | red tight purple seed | cos sin aspect -
+uniform vec4 uB0[16],uB1[16],uB2[16]; // x y R height | red tight purple seed | cos sin aspect pale
 uniform vec4 uH0[18],uH1[18];         // x y r white | open - bulge tension (contents left, once open)
 uniform vec4 uH2[18],uH3[18];         // tear angle, half length, half width, thinness | weak point x y, peel, seed
 uniform vec4 uF[2];uniform vec4 uD;   // finger x y press sigma | drag vectors
@@ -245,13 +252,13 @@ float rad(int i,vec2 e){
 // distance to the edge of the ragged tear in head radii, below 0 inside it. fl = how far the loose skin is peeled back
 float slit(int i,vec2 e,out float fl,out vec2 q){
   vec4 t=uH2[i],w=uH3[i];q=e/uH0[i].z-w.xy;float c=cos(t.x),s=sin(t.x);q=vec2(dot(q,vec2(c,s)),dot(q,vec2(-s,c)));
-  float sd=w.w*57.;q.y+=(.16+.26*t.y)*(vn(vec2(q.x*2.1+sd,3.))-.5);
+  float sd=abs(w.w)*57.,cl=step(w.w,-.001);q.y+=(.16+.26*t.y)*(1.-.90*cl)* /* a blade leaves a clean edge */ (vn(vec2(q.x*2.1+sd,3.))-.5);
   float L=max(t.y,.02),x=q.x/L,k=q.y<0.?0.:9.,ts=max(0.,1.-x*x);
-  float n=vn(vec2(q.x*2.7+sd,k))*.80+vn(vec2(q.x*6.5+sd,k+40.))*.20;
+  float n=vn(vec2(q.x*2.7+sd,k))*.80+vn(vec2(q.x*6.5+sd,k+40.))*.20;n=mix(n,.55+.12*n,cl);
   float d=abs(q.y)-t.z*pow(ts,.62)*(.40+1.15*n);
   if(abs(x)>1.)d=length(vec2(abs(q.x)-L,q.y));
-  float f=vn(vec2(q.x*2.4+sd*1.7,k+80.));fl=w.z*(.17+.30*f*f+.08*n)*sqrt(max(0.,1.-x*x*.86));
-  if(t.y>.95){ // a hard burst forks
+  float f=vn(vec2(q.x*2.4+sd*1.7,k+80.));fl=w.z*(.17+.30*f*f+.08*n)*sqrt(max(0.,1.-x*x*.86))*(1.-.45*cl);
+  if(t.y>.95&&cl<.5){ // a hard burst forks
     float g=w.w<.5?1.:-1.;vec2 r=q-vec2((w.w-.5)*L,0.);r=vec2(dot(r,vec2(.52,.854*g)),dot(r,vec2(-.854*g,.52)));
     float M=(t.y-.95)*1.5+.12,y=clamp(r.x/M,0.,1.),d2=abs(r.y)-t.z*.62*(1.-y)*(.5+.9*vn(vec2(r.x*4.+sd,60.)));
     if(r.x<0.||r.x>M)d2=length(vec2(max(-r.x,r.x-M),r.y));
@@ -276,7 +283,7 @@ float macro(vec2 p){
   for(int i=0;i<uN;i++){
     vec2 e=q-uB0[i].xy;float R=uB0[i].z;if(dot(e,e)>R*R*9.)continue;
     float r=rad(i,e),a=max(0.,1.-r*r);
-    h+=uB0[i].w*(.80*a*sqrt(a)+.27*exp(-r*r*1.15));
+    a=mix(a,a*(2.-a),min(uB2[i].w,1.)); /* a sac pushes up a rounder dome */ h+=uB0[i].w*(.80*a*sqrt(a)+.27*exp(-r*r*1.15));
   }
   for(int i=0;i<uHn;i++){
     vec4 a=uH0[i],b=uH1[i];vec2 e=q-a.xy;float d=length(e)/a.z;if(d>3.2)continue;
@@ -320,7 +327,7 @@ void main(){
   vec2 mi=mix(s1,s2,bm);float cav=mix(d1.b,d2.b,bm),po=mix(d1.a,d2.a,bm);
   vec4 F=texture(tFilm,p/uWorld);
   // pigment
-  float mel=uTone.x*(.55+1.5*B.g)+smoothstep(.55,.95,B.g)*.9,hem=uTone.y*(.45+1.1*B.r)+B.b*.045,pur=B.b*.075,tight=0.,core=0.;
+  float pale=0.,mel=uTone.x*(.55+1.5*B.g)+smoothstep(.55,.95,B.g)*.9,hem=uTone.y*(.45+1.1*B.r)+B.b*.045,pur=B.b*.075,tight=0.,core=0.;
   for(int i=0;i<uN;i++){
     vec2 e=q-uB0[i].xy;float R=uB0[i].z;if(dot(e,e)>R*R*12.)continue;
     float r=rad(i,e)+.14*(B.r-.5),fd=1.-smoothstep(6.,12.,dot(e,e)/(R*R));vec4 b=uB1[i];
@@ -328,6 +335,7 @@ void main(){
     hem+=b.x*(.95*c+fd*(.60*exp(-r*r*.62)+.20*exp(-r*r*.22)));
     pur+=b.z*(.8*c+fd*.5*exp(-r*r*.5));
     float t=b.y*smoothstep(1.05,.2,r);tight=max(tight,t);hem*=1.-.36*t;
+    float pl=uB2[i].w*smoothstep(1.12,.30,r);pale=max(pale,pl);hem*=1.-.34*min(pl,1.);
   }
   float en,fr=fold(p,en);
   hem+=en*(1.-fr)*1.0+F.a*.95;
@@ -337,6 +345,7 @@ void main(){
   hem+=po*.35*(1.-tight);
   vec3 alb=vec3(.93,.78,.665)*exp(-mel*vec3(.75,.95,1.15))*exp(-hem*vec3(.13,.98,.86))*exp(-pur*vec3(.52,.80,.40));
   alb*=mix(1.,.80+.20*cav,.75*(1.-tight*.7))*(1.-.34*po*(1.-tight));
+  alb=mix(alb,alb*vec3(1.05,1.07,1.03)+vec3(.085,.080,.055)*(.35+dot(alb,vec3(.33))),min(pale,1.5)*.62); // skin drawn thin and pale over a sac
   // heads and openings
   float gl=0.,hole=0.,mk=1.-.72*tight;
   for(int i=0;i<uHn;i++){
@@ -376,7 +385,7 @@ void main(){
   alb=mix(alb,vec3(.93,.84,.58),clamp(gr*.62,0.,.75));
   alb*=exp(-F.g*vec3(.30,2.1,2.0));
   alb*=1.-.13*F.b;
-  float gloss=clamp(F.b*.95+gl*.8+gr*.45,0.,1.);
+  float gloss=clamp(F.b*.95+gl*.8+gr*.45+pale*.10,0.,1.);
   // light
   vec3 L=normalize(vec3(-.52,-.60,.70)),V=vec3(0,0,1);
   vec2 sg=mg+mi*.60*mk+vec2(vn(q*.9),vn(q*.9+50.))*.05-.025;
@@ -412,7 +421,7 @@ void main(){
   // paste on top
   if(pm>0.){
     float iv=1./max(P.r,1e-4),tone=P.g*iv,wet=P.b*iv,n=P.a*iv;
-    vec3 a=mix(vec3(.80,.715,.475),vec3(.74,.555,.235),smoothstep(0.,.55,tone));a=mix(a,vec3(.060,.032,.018),smoothstep(.55,1.,tone));{float co=clamp(-tone,0.,1.);a=mix(a,mix(vec3(.795,.745,.605),vec3(.70,.43,.335),smoothstep(.60,.86,n)*.55),co);} // a core is paler and waxier, with a flush of blood in it
+    vec3 a=mix(vec3(.80,.715,.475),vec3(.74,.555,.235),smoothstep(0.,.55,tone));a=mix(a,vec3(.060,.032,.018),smoothstep(.55,1.,tone));{float co=clamp(-tone,0.,1.);a=mix(a,mix(vec3(.795,.745,.605),vec3(.70,.43,.335),smoothstep(.60,.86,n)*.55),co);a=mix(a,mix(vec3(.86,.80,.69),vec3(.74,.36,.30),smoothstep(.48,.86,n)*.75),clamp(-tone-1.,0.,1.));} // a core is paler and waxier, with a flush of blood in it; the wall of a sac is pearly
     a*=.90+.20*n;
     a=mix(a,a*vec3(.95,.34,.30),clamp(smoothstep(.1,.8,W.g)*.85,0.,1.));
     vec3 Np=normalize(vec3(-(mp*.7+pg*.85),1.)),wp=vec3(.55,.46,.30);
