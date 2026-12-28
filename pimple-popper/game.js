@@ -49,16 +49,20 @@ const sfx = (() => {
     start, get on() { return on; },
     toggle() { on = !on; store.set('sound', on); start(); if (out) out.gain.setTargetAtTime(on ? .8 : 0, ac.currentTime, .02); if (on && ac) tone(ac.currentTime + .03, 520, 420, .09, .12); return on; },
     // stick-slip creak: grains come faster and higher as the skin tightens
-    creak(p, tn) {
+    creak(p, tn, big = 0) {
       if (!ok() || p < .22) return; const t = ac.currentTime; if (t < nextGrain) return;
       const k = clamp(p * .45 + tn * .75, 0, 1.2); nextGrain = t + lerp(.13, .018, clamp(k)) * (.6 + Math.random() * .9);
       const f = lerp(260, 980, clamp(k)) * (.85 + Math.random() * .35); burst(t, f, f * .8, 9 + 10 * k, .022 + Math.random() * .02, .5 + 1.7 * k);
+      if (big > .3 && tn > .35 && Math.random() < .5) tone(t, rr(70, 92) * (1 + .4 * tn), rr(46, 58), rr(.05, .09), .20 * big * tn, 'triangle'); // the groan of a big one
     },
-    pop(s) {
+    thud(k) { if (!ok()) return; const t = ac.currentTime; tone(t, 128, 56, .075, .10 + .18 * k); burst(t, 300, 120, .9, .05, .10 + .14 * k, 'lowpass'); }, // fingers bearing down
+    spurt(s) { if (!ok()) return; const t = ac.currentTime + .001; tone(t, 230, 78, .08, .16 + .24 * s); burst(t, 1700, 460, 2.2, .09 + .06 * s, .22 + .46 * s); burst(t + .01, 4300, 1500, .8, .10 + .10 * s, .05 + .13 * s); },
+    pop(s, big = 0) { // big: a boom underneath, and the hiss of pressure letting go
       if (!ok()) return; const t = ac.currentTime + .001;
       burst(t, 5200 - 1800 * s, 2600, .8, .012, .22 + .60 * s, 'highpass'); tone(t, 340 - 150 * s, 66 - 26 * s, .06 + .12 * s, .40 + .42 * s); // more pressure, deeper note
       if (s > .45) tone(t + .012, 118, 36, .22 + .16 * s, .60 * s);
       burst(t + .004, 1500 - 650 * s, 330 - 90 * s, 3.2, .075 + .07 * s, .55 + .85 * s); burst(t + .035, 900, 380, 1.4, .15 + .12 * s, .20 + .22 * s);
+      if (big > 0) { tone(t + .03, 78, 27, .40 + .30 * big, .50 * big); burst(t + .03, 4600, 1000, .7, .22 + .34 * big, .30 * big); burst(t + .09, 620, 190, 1.6, .24 + .16 * big, .34 * big); }
       for (let i = 0; i < 3 + s * 5; i++) { const u = t + .05 + Math.random() * .22; tone(u, rr(380, 760), rr(900, 1500), .02, .05); }
     },
     rip(s) { if (!ok()) return; let t = ac.currentTime; for (let i = 0; i < 4 + 7 * s; i++) { const f = rr(1700, 3800) * (1 - .35 * i / 11); burst(t, f, f * .55, 2.2, rr(.006, .016), (.16 + .26 * s) * rr(.5, 1)); t += rr(.007, .022); } }, // wet skin parting
@@ -87,7 +91,6 @@ const sfx = (() => {
     },
     tick(p = 1) { if (ok()) { tone(ac.currentTime, 720 * p, 690 * p, .05, .10); } },
     steel() { if (ok()) { const t = ac.currentTime; tone(t, 3100, 3060, .05, .035); tone(t, 4730, 4700, .03, .02); } },
-    pluck() { if (!ok()) return; const t = ac.currentTime; tone(t, 1300, 300, .035, .32); burst(t, 4200, 1500, 2, .025, .32); },
     drip() { if (ok()) { const a = rr(500, 700); tone(ac.currentTime, a, a * 1.7, .03, .06); } },
     done() { if (!ok()) return; [523, 659, 784].forEach((f, i) => tone(ac.currentTime + i * .09, f, f, .28, .11, 'triangle')); }
   };
@@ -121,7 +124,7 @@ const feel = (() => {
   }
   function grain(k) { // one small catch of the skin, k is how hard
     const n = clock(); if (!on || n < busy) return;
-    if (mode === 'vibrate') shake(Math.round(lerp(5, 17, clamp(k)))); else if (mode === 'ios' && !due.length) due.push({ at: n, till: n + 90 });
+    if (mode === 'vibrate') shake(Math.round(lerp(6, 25, clamp(k)))); else if (mode === 'ios' && !due.length) due.push({ at: n, till: n + 90 });
   }
   return {
     mode, get on() { return on; }, set(v) { on = v; store.set('feel', v); due = []; if (!v && mode === 'vibrate') shake(0); },
@@ -130,14 +133,15 @@ const feel = (() => {
     build(tn) { const n = clock(); if (tn < HUSH && n >= grainAt) { grainAt = n + lerp(250, 52, Math.pow(clamp(tn / HUSH), .8)) * rr(.75, 1.2); grain(.12 + .88 * tn * tn); } },
     drag(tn) { const n = clock(); if (tn < HUSH && n >= dragAt) { dragAt = n + 45; grain(.2 + .7 * tn); } },
     ooze(f) { const n = clock(); if (f < .05 || n < oozeAt) return; oozeAt = n + lerp(230, 95, clamp(f)) * rr(.6, 1.5) * (mode === 'ios' ? 1.7 : 1); grain(.05 + .22 * clamp(f)); },
-    pop(w) { // thump, then aftershocks that fade
-      if (w < .2) return play([15], [0]); const a = [Math.round(28 + 34 * w)], t = [0, 17, 34], m = Math.round(1 + 2 * w);
-      for (let i = 0; i < m; i++) { a.push(20 + 6 * i, Math.max(6, Math.round((27 - 7 * i) * (.6 + .4 * w)))); t.push(t[t.length - 1] + 42 + 16 * i); } play(a, t);
+    pop(w) { // thump, then aftershocks that fade; the harder it goes, the longer both last
+      if (w < .2) return play([15], [0]); const a = [Math.round(Math.min(150, 32 + 40 * w))], t = w > 1.2 ? [0, 17, 34, 51, 68] : [0, 17, 34], m = Math.min(6, Math.round(1 + 1.7 * w));
+      for (let i = 0; i < m; i++) { a.push(20 + 6 * i, Math.max(7, Math.round((34 - 5 * i) * Math.min(1.1, .6 + .3 * w)))); t.push(t[t.length - 1] + 42 + 14 * i); } play(a, t);
     },
+    spurt(w) { play([Math.round(14 + 26 * w), 24, Math.round(6 + 10 * w)], [0, 17, 60]); },
     slip() { play([9, 26, 13], [0, 40]); }, core(w) { play([12, 44, Math.round(62 + 48 * w), 30, 30, 40, 20, 46, 12, 54, 8], [0, 60, 77, 94, 111, 190, 270, 350]); },
     fizzle() { play([16, 55, 8], [0, 75]); },
-    freed(w, pore) { if (pore) return play([22, 40, 9], [0, 55]); play([26, 70, Math.round(60 + 50 * clamp(w)), 45, 24, 55, 9], [0, 96, 113, 130, 200, 290]); },
-    snap() { play([34, 32, 9], [0, 17, 70]); }, smack() { play([38, 26, 10], [0, 17, 60]); }, touch() { play([9], [0]); }, tug(k) { const n = clock(); if (n >= grainAt) { grainAt = n + lerp(120, 50, clamp(k)); grain(k); } }
+    freed(w, mini) { if (mini) return play([20, 34, 9], [0, 50]); play([26, 70, Math.round(60 + 50 * clamp(w)), 45, 24, 55, 9], [0, 96, 113, 130, 200, 290]); },
+    smack() { play([38, 26, 10], [0, 17, 60]); }, press(k) { play([Math.round(9 + 9 * k)], [0]); }
   };
 })();
 function cvs() { return $('skin'); }
@@ -183,7 +187,7 @@ class Batch {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.a.subarray(0, this.n * 12)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); gl.bindVertexArray(null);
   }
 }
-const bP = new Batch(3600), bW = new Batch(900), bFa = new Batch(1400), bFs = new Batch(900), bG = new Batch(1600);
+const bP = new Batch(5200), bW = new Batch(900), bFa = new Batch(1400), bFs = new Batch(900), bG = new Batch(2800);
 const FS = 1.5, tFilm = target(W * FS, H * FS), tBase = target(W, H);
 const DS = 1024, tDet = target(DS, DS, false, true);
 gl.bindFramebuffer(gl.FRAMEBUFFER, tDet.f); gl.viewport(0, 0, DS, DS); gl.useProgram(PD.p); gl.uniform1f(PD.u.uSize, DS); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -202,10 +206,10 @@ resize(); addEventListener('resize', () => { resize.on = 1; resize(); clampCam()
 /* ------------------------------------------------------------------ world state */
 const TONES = [[.17, .29], [.36, .27], [.66, .28], [1.08, .31], [1.65, .36], [2.25, .40]];
 const PLACES = ['Shoulder', 'Upper back', 'Jawline', 'Cheek', 'Chest', 'Forehead', 'Lower back', 'Temple'];
-let B = [], hairs = [], body = [], strands = [], links = [], drops = [], tone = TONES[1], place = '', patch = 0, over = false;
+let B = [], waves = [], body = [], strands = [], links = [], drops = [], tone = TONES[1], place = '', patch = 0, over = false;
 let T = 0, slow = 1, slowT = 0, shake = 0, tool = 'fingers';
 const GX = 48, GY = 70, CELL = 20; let mess = new Float32Array(GX * GY);
-let stat, best = store.get('best', { strand: 0, patch: 0, giant: 0 }), sinceGiant = store.get('sinceGiant', 0);
+let stat, best = store.get('best', { strand: 0, patch: 0 });
 const cam = { x: W / 2, y: H / 2, z: 1, tx: W / 2, ty: H / 2, tz: 1, vx: 0, vy: 0, kick: 0 };
 const scale = () => sc0 * cam.z;
 function clampCam() { const s = sc0 * cam.tz, hx = vw / s / 2, hy = vh / s / 2, m = 70 / s; cam.tx = hx * 2 >= W ? W / 2 : clamp(cam.tx, hx, W - hx); cam.ty = hy * 2 >= H + m * 3 ? H / 2 : clamp(cam.ty, hy - m, H - hy + m * 1.6); }
@@ -213,56 +217,68 @@ const toWorld = (sx, sy) => ({ x: cam.x + (sx - vw / 2) / scale(), y: cam.y + (s
 
 /* Spot recipes. Contents come out in order: cream, paste, then a firm core with a root if it runs deep. */
 const cream = v => ({ k: 'cream', v }), paste = (v, r, t0, t1, brk = 0) => ({ k: 'paste', v, r, t0, t1, brk, len: v }), core = (r, root) => ({ k: 'core', v: 1, r, root, e: 0, ve: 0, grip: 0, left: 0, sq: -1, load: 0, grown: 0, th: 4, go: 0, u: 0 });
+const BIG = ['pressure', 'boil', 'cyst', 'monster'], isMini = b => b.type === 'mini';
 function spot(type, x, y) {
-  const b = { type, x, y, px: x, py: y, ang: rr(-.9, .9), asp: 1.22, seed: rnd(), P: 0, fat: 0, hk: 1, hv: 0, tight: 0, drain: 0, total: 0, done: false, solids: 0, purple: 0, false: 0, hits: 0, sq: 0, qs: 0, qt: 0, len: 0, after: { clear: 4.6, blood: 4.2 }, seep: 0, heads: [], cal: 0, hollow: 0, hol: 0, holv: 0 };
-  const hd = (o) => { const h = Object.assign({ x: 0, y: 0, r: 7, white: 1, black: 0, open: 0, ot: 0, tn: 0, str: .7, burst: .7, mir: 9, q: [], strand: null, jit: 0, depth: 0, em: 0, load: 0, grown: 0, wx: 0, wy: 0, ta: 0, weak: 0, tl: 0, tw: 0, L: 0, W: 0, rt: 9, rips: 0, sag: 0, jet: null, sd: rnd() }, o); h.vol0 = h.q.reduce((s, p) => s + vol(p), 0); b.total += h.vol0; b.heads.push(h); return h; };
-  if (type === 'white') { b.R = rr(27, 31); b.H = 13; b.red = 1.25; hd({ r: 7.5, str: .75, burst: .65, mir: .815, q: [cream(9), paste(rr(75, 115), 4.6, .18, .42)] }); }
-  if (type === 'double') { b.R = 34; b.H = 15; b.red = 1.35; b.asp = 1.36; const c = Math.cos(b.ang) * 11, s = Math.sin(b.ang) * 11; hd({ x: -c, y: -s, r: 6, str: .6, burst: .56, q: [paste(70, 4.2, .25, .45)] }); hd({ x: c, y: s, r: 6.6, str: 1, burst: .8, mir: .915, q: [cream(7), paste(90, 4.4, .4, .52, .5)] }); }
-  if (type === 'pressure') { b.R = 41; b.H = 23; b.red = 1.55; b.false = 1; hd({ r: 10, str: 2.1, burst: 1.5, mir: .935, q: [cream(20), paste(rr(120, 160), 6.2, .08, .34), core(9.4, rr(76, 90))] }); b.after = { clear: 7, blood: 6 }; }
-  if (type === 'cyst') { b.R = 58; b.H = 21; b.red = 1.05; b.purple = .75; b.asp = 1.16; b.deep = true; b.false = 2; hd({ r: 9.5, white: .04, str: 2.5, burst: 1.25, mir: 1.03, depth: 1, q: [cream(12), paste(rr(190, 240), 8.2, .30, .62, .12), cream(5), core(11.4, rr(104, 122))] }); b.after = { clear: 9, blood: 9 }; }
-  if (type === 'black') { b.R = rr(9, 11.5); b.H = 2.4; b.red = .30; b.asp = 1.05; hd({ r: rr(3.2, 4.1), white: 1, black: 1, str: .20, burst: .1, q: [paste(rr(24, 46), rr(2.3, 3.1), 1, .22)] }); b.after = { clear: .5, blood: .12 }; }
-  if (type === 'giant') { b.R = 33; b.H = 9; b.red = .55; b.asp = 1.1; hd({ r: 9.5, white: .9, black: 1, str: 1.7, burst: .35, q: [paste(rr(430, 560), 7.6, 1, .30)] }); b.after = { clear: 5, blood: 3 }; }
+  const b = { type, x, y, px: x, py: y, ang: rr(-.9, .9), asp: 1.22, seed: rnd(), P: 0, fat: 0, hk: 1, hv: 0, tight: 0, base: 0, big: BIG.includes(type), drain: 0, total: 0, done: false, purple: 0, false: 0, sq: 0, qs: 0, qt: 0, after: { clear: 4.6, blood: 4.2 }, seep: 0, heads: [], cal: 0, hollow: 0, hol: 0, holv: 0 };
+  const hd = (o) => { const h = Object.assign({ x: 0, y: 0, r: 7, white: 1, open: 0, ot: 0, tn: 0, str: .7, burst: 1, mir: 9, q: [], strand: null, jit: 0, depth: 0, em: 0, load: 0, grown: 0, wx: 0, wy: 0, ta: 0, weak: 0, tl: 0, tw: 0, L: 0, W: 0, rt: 9, rips: 0, sag: 0, jet: null, sj: 0, sd: rnd() }, o); b.total += h.q.reduce((s, p) => s + vol(p), 0); b.heads.push(h); return h; };
+  // small ones go in a single good squeeze
+  if (type === 'mini') { b.R = rr(14.5, 18.5); b.H = rr(7, 9); b.red = .95; b.asp = 1.1; hd({ r: rr(4.6, 5.8), str: .15, burst: .62, q: [paste(rr(24, 38), rr(2.7, 3.4), .14, .40)] }); b.after = { clear: 1.4, blood: 1 }; }
+  if (type === 'white') { b.R = rr(27, 32); b.H = 15; b.red = 1.25; hd({ r: 7.8, str: .62, burst: 1.05, q: [cream(9), paste(rr(80, 120), 4.7, .18, .42)] }); }
+  if (type === 'double') { b.R = 35; b.H = 17; b.red = 1.35; b.asp = 1.36; const c = Math.cos(b.ang) * 11.5, s = Math.sin(b.ang) * 11.5; hd({ x: -c, y: -s, r: 6.2, str: .5, burst: .9, q: [paste(74, 4.3, .25, .45)] }); hd({ x: c, y: s, r: 6.9, str: .85, burst: 1.3, q: [cream(9), paste(95, 4.6, .4, .52, .5)] }); }
+  // these are under pressure: taut, shiny, throbbing, and they go off like it
+  if (type === 'pressure') { b.R = rr(43, 48); b.H = 28; b.red = 1.55; b.false = 1; b.base = .26; hd({ r: 11, str: 2, burst: 2.05, mir: .935, q: [cream(24), paste(rr(130, 170), 6.6, .08, .34), core(9.8, rr(78, 92))] }); b.after = { clear: 7, blood: 6 }; }
+  if (type === 'boil') { b.R = rr(59, 65); b.H = 39; b.red = 1.65; b.false = 1; b.base = .34; b.asp = 1.12; hd({ r: 14, str: 2.8, burst: 2.7, mir: .95, q: [cream(38), paste(rr(190, 230), 8.4, .06, .36), cream(8), core(12.8, rr(112, 132))] }); b.after = { clear: 10, blood: 9 }; }
+  if (type === 'cyst') { b.R = 58; b.H = 25; b.red = 1.05; b.purple = .75; b.asp = 1.16; b.deep = true; b.false = 2; b.base = .1; hd({ r: 10, white: .04, str: 2.4, burst: 1.9, mir: 1.03, depth: 1, q: [cream(16), paste(rr(190, 240), 8.2, .30, .62, .12), cream(5), core(11.4, rr(104, 122))] }); b.after = { clear: 9, blood: 9 }; }
+  if (type === 'monster') { // three heads on one mound: each goes off harder than the last
+    b.R = 82; b.H = 46; b.red = 1.6; b.purple = .22; b.base = .36; b.asp = 1.12; const a = rnd() * TAU, at = (i, d) => ({ x: Math.cos(a + i * TAU / 3) * d, y: Math.sin(a + i * TAU / 3) * d * .9 });
+    hd({ ...at(0, 34), r: 10.5, str: 1.2, burst: 1.35, q: [cream(16), paste(rr(100, 130), 6.2, .12, .36)] }); hd({ ...at(1, 34), r: 12, str: 1.6, burst: 1.95, q: [cream(22), paste(rr(120, 150), 7.2, .2, .5, .1)] });
+    hd({ ...at(2, 24), r: 15.5, str: 2.7, burst: 3.1, mir: .95, q: [cream(42), paste(rr(190, 230), 9, .06, .40), cream(10), core(15, rr(140, 165))] }); b.after = { clear: 14, blood: 12 };
+  }
   return b;
 }
 const vol = p => p.k === 'cream' ? p.v * 4 : p.k === 'paste' ? p.v * p.r / 5 : 45;
-const isPore = b => b.type === 'black';
 
+const ROOM = { mini: 20, white: 46, double: 54, pressure: 76, boil: 104, cyst: 92, monster: 146 }; // clear skin each one wants around it
 function newPatch(n) {
-  patch = n; over = false; B = []; hairs = []; body = []; strands = []; links = []; drops = []; mess.fill(0); glass = []; shots = []; gleam = focus = focal = 0; hand.b = null; hand.on = false; hand.s = 0; T = 0;
-  stat = { long: 0, spots: 0, pores: 0, hairs: 0, pads: 1, q: 0, qt: 0, giant: false, jet: 0, cores: 0, mirror: 0 };
+  patch = n; over = false; B = []; waves = []; body = []; strands = []; links = []; drops = []; mess.fill(0); glass = []; shots = []; gleam = focus = focal = 0; hand.b = null; hand.on = false; hand.s = 0; T = 0;
+  stat = { long: 0, spots: 0, pads: 1, q: 0, qt: 0, jet: 0, cores: 0, mirror: 0 };
   pad.fresh();
   tone = n === 1 ? TONES[1] : pick(TONES); place = n === 1 ? 'Shoulder' : pick(PLACES);
-  const plan = n === 1 ? ['white', 'pressure', 'double'] : n === 2 ? ['white', 'cyst', 'double'] : ['white', 'cyst', 'pressure', pick(['white', 'double', 'white'])];
-  sinceGiant++;
-  if (n > 1 && (sinceGiant >= 3 || rnd() < .22)) { plan.push('giant'); sinceGiant = 0; } store.set('sinceGiant', sinceGiant);
-  const pts = [], free = (x, y, d) => pts.every(p => hyp(p[0] - x, p[1] - y) > d + p[2]);
-  const place1 = (d, m) => { for (let i = 0; i < 900; i++) { const x = rr(m, W - m), y = rr(m + 60, H - m - 90), dd = i > 500 ? d * .6 : d; if (free(x, y, dd)) return [x, y]; } return [rr(m, W - m), rr(m, H - m)]; };
-  plan.forEach((t, i) => { const p = i ? place1(95, 170) : [W / 2, H / 2 - 20]; const b = spot(t, p[0], p[1]); pts.push([p[0], p[1], b.R + 60]); B.push(b); });
-  const c = place1(110, 190), k = n === 1 ? 5 : 6; pts.push([c[0], c[1], 105]);
-  for (let i = 0, g = []; i < k; i++) { let x, y, z = 0; do { const a = rnd() * TAU, r = Math.sqrt(rnd()) * 78; x = c[0] + Math.cos(a) * r; y = c[1] + Math.sin(a) * r; } while (g.some(o => hyp(o[0] - x, o[1] - y) < 34) && z++ < 60); g.push([x, y]); B.push(spot('black', x, y)); }
-  for (let i = 0; i < (n === 1 ? 3 : 4); i++) { const p = place1(62, 120); pts.push([p[0], p[1], 40]); const m = rnd() < .35 ? 2 : 1, a = rr(-2.6, -.5); for (let j = 0; j < m; j++) hairs.push(hair(p[0] + j * 1.6, p[1] + j, a + j * rr(.25, .5))); }
+  const up = Math.min(n - 1, 3), many = (t, k) => Array(k).fill(t), pts = [], add = (t, x, y) => { pts.push([x, y, ROOM[t]]); const b = spot(t, x, y); B.push(b); return b; };
+  const find = (d, m) => { let r = null, bd = 0, n = 0; for (let i = 0; i < 1600 && n < 7; i++) { const x = rr(m, W - m), y = rr(m + 60, H - m - 90), k = i < 800 ? 1 : lerp(1, .6, (i - 800) / 800); let g = 1e9; for (const p of pts) g = Math.min(g, hyp(p[0] - x, p[1] - y) - (d + p[2]) * k); if (g < 0) continue; n++; if (g >= bd) { bd = g; r = [x, y]; } } return r; }; // of several places that fit, the emptiest
+  add('white', W / 2, H / 2 - 20);
+  for (const t of ['monster', ...many('boil', up > 1 ? 2 : 1), 'cyst', ...many('pressure', 3 + (up > 0 ? 1 : 0)), ...many('double', up > 1 ? 4 : 3)]) { const q = find(ROOM[t], t === 'monster' ? 178 : t === 'double' ? 92 : 130); if (q) add(t, ...q); }
+  for (let c = 0; c < (up > 1 ? 5 : 4); c++) { const q = find(60, 118); if (!q) continue; const G = []; for (let i = 0, k = c ? 5 : 6; i < k; i++) for (let z = 0; z < 80; z++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 54, x = q[0] + Math.cos(a) * d, y = q[1] + Math.sin(a) * d; if (G.every(o => hyp(o[0] - x, o[1] - y) > 37)) { G.push([x, y]); break; } } for (const g of G) B.push(spot('mini', ...g)); pts.push([...q, 74]); } // crops of small ones
+  for (const t of [...many('white', 8 + up), ...many('mini', 7 + up)]) { const q = find(ROOM[t], t === 'mini' ? 60 : 84); if (q) add(t, ...q); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, tBase.f); gl.viewport(0, 0, W, H); gl.useProgram(PB.p); gl.uniform1f(PB.u.uSeed, rr(1, 60)); gl.disable(gl.BLEND); gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   cam.x = cam.tx = B[0].x; cam.y = cam.ty = B[0].y; cam.z = cam.tz = 1; clampCam(); cam.x = cam.tx; cam.y = cam.ty;
   setTool('fingers'); drawGoals(true); $('end').hidden = true; sayT = 0; $('coach').classList.add('off');
 }
+/* A burst throws a ripple through the skin, and everything it passes wobbles. */
+function wave(x, y, pw) { if (pw < .45) return; waves.push({ x, y, r: 8, a: Math.min(7.5, 1.6 + 2 * pw), far: 110 + 125 * Math.min(pw, 3) }); if (waves.length > 2) waves.shift(); }
+function stepWaves(dt) {
+  for (const q of waves) { const r0 = q.r; q.r += 640 * dt; for (const b of B) { const d = hyp(b.x - q.x, b.y - q.y); if (d > r0 && d <= q.r && d > 8) b.hv += q.a * .95 * (1 - d / q.far); } }
+  waves = waves.filter(q => q.r < q.far);
+}
 
 /* ------------------------------------------------------------------ squeezing */
 const hand = { on: false, b: null, ax: 1, ay: 0, w: 40, raw: 0, s: 0, v: 0, t: 0, q: 0, mode: 'hold', off: 0, last: -9, gap: 0, combo: 0, ox: 0, oy: 0, up: 0, warned: 0, trav: 0 };
 const loop = { on: false, x: 0, y: 0, a: 0, p: 0, show: 0, tgt: null };
-const tw = { on: false, x: 0, y: 0, show: 0, h: null, open: 1, a: 0, vx: 0, vy: 0 };
 function press(b, mode) {
   if (hand.b !== b) { hand.s = 0; hand.v = 0; hand.combo = 0; }
-  hand.b = b; hand.on = true; hand.mode = mode; hand.t = 0; hand.up = 0; b.sq++; b.dry = 0; b.sqFlow = 0;
+  hand.b = b; hand.on = true; hand.mode = mode; hand.kept = 0; hand.t = 0; hand.up = 0; b.sq++; b.dry = 0; b.sqFlow = 0;
   const gap = T - hand.last; hand.last = T;
   if (gap > .42 && gap < 2.1 && (hand.combo === 0 || Math.abs(gap - hand.gap) < .42 * hand.gap)) { hand.combo = Math.min(5, hand.combo + 1); if (hand.combo === 3 && !b.done && !b.heads.some(h => h.ot && h.rt < .9)) say('Lovely rhythm. It flows faster now.'); }
   else hand.combo = 0; hand.gap = gap;
-  if (!isPore(b)) { cam.tz = clamp(330 / (b.R * 3.4 * sc0) * Math.min(1, vw / 420), 1, 1.5); cam.tx = b.x; cam.ty = b.y + 22 / sc0; clampCam(); }
+  const k = clamp(b.R / 60); if (!b.done) { sfx.thud(k); feel.press(k); if (!RM) cam.kick = Math.max(cam.kick, .008 + .014 * k); }
+  if (isMini(b)) { cam.tz = 1.25; const s = scale(), x = (b.x - cam.x) * s / vw, y = (b.y - cam.y) * s / vh; if (Math.abs(x) > .27 || Math.abs(y) > .22) { cam.tx = b.x; cam.ty = b.y; } else { cam.tx = cam.x; cam.ty = cam.y; } clampCam(); } // hold still, so you can go from one to the next
+  else { cam.tz = clamp(330 / (b.R * 3.4 * sc0) * Math.min(1, vw / 420), 1, 1.5); cam.tx = b.x; cam.ty = b.y + 22 / sc0; clampCam(); }
 }
 function release() { if (hand.on) { hand.on = false; hand.raw = 0; const b = hand.b; if (b) { b.lastUp = T; b.taps = hand.t < .38 && !b.done ? (b.taps || 0) + 1 : 0; if (b.taps === 3) say('Press and hold a little longer.'); } } }
 function technique(b) { // 0..1 for angle, depth and centring
-  const across = Math.abs(-Math.sin(b.ang) * hand.ax + Math.cos(b.ang) * hand.ay), an = isPore(b) ? .8 : lerp(.35, 1, ss(.25, .86, across));
-  const want = b.deep ? 2.35 : 1.75, w = hand.w / Math.max(b.R, 20), de = isPore(b) ? .9 : Math.exp(-Math.pow((w - want) / (w < want ? .55 : .85), 2)), ce = Math.exp(-Math.pow(hand.off / (b.R * .9 + 6), 2));
+  const across = Math.abs(-Math.sin(b.ang) * hand.ax + Math.cos(b.ang) * hand.ay), an = isMini(b) ? lerp(.8, 1, ss(.25, .86, across)) : lerp(.35, 1, ss(.25, .86, across));
+  const want = b.deep ? 2.35 : 1.75, w = hand.w / Math.max(b.R, 20), de = isMini(b) ? .96 : Math.exp(-Math.pow((w - want) / (w < want ? .55 : .85), 2)), ce = Math.exp(-Math.pow(hand.off / (b.R * .9 + 6), 2));
   return { an, de: lerp(.25, 1, de), ce: lerp(.3, 1, ce), q: an * lerp(.25, 1, de) * lerp(.3, 1, ce), wide: w > want };
 }
 function solidsLeft(b) { return b.heads.some(h => h.q.length); }
@@ -270,8 +286,8 @@ const poreOf = (b, h) => ({ x: b.x + h.x, y: b.y + h.y });
 
 function stepSqueeze(dt) {
   const b = hand.b; if (!b) return;
-  if (hand.on) { hand.gT = T; hand.t += dt; if (hand.mode === 'hold') hand.raw = Math.min(1.25, .30 + hand.t * 1.9 > 1 ? 1 : .30 + hand.t * 1.9) + hand.push; }
-  const tgt = hand.on ? clamp(hand.raw, 0, 1.25) : 0, k = hand.on ? 190 : 420, d = hand.on ? 25 : 13;
+  if (hand.on) { hand.gT = T; hand.t += dt; if (hand.mode === 'hold') hand.raw = Math.min(1, .38 + hand.t * 2.4) + hand.push; }
+  const tgt = hand.on ? clamp(hand.raw, 0, 1.25) : 0, k = hand.on ? 250 : 420, d = hand.on ? 26 : 13;
   hand.v += (k * (tgt - hand.s) - d * hand.v) * dt; hand.s += hand.v * dt;
   if (!hand.on) { hand.up += dt; if (hand.up > 1.6 && Math.abs(hand.s) < .004) { hand.b = null; } }
 }
@@ -288,31 +304,34 @@ function stepSpot(b, dt) {
   const bear = act && hand.on && hand.t > .2 || lp > .15; // it only ever gives way under your fingers
   let tight = 0, flow = 0, wet = .4;
   for (const h of b.heads) {
-    h.open += (h.ot - h.open) * (1 - Math.exp(-dt * 22)); if (h.ot) tearOn(b, h, dt); else if (!h.weak && h.tn > .5 && tears(b)) weaken(b, h);
+    h.open += (h.ot - h.open) * (1 - Math.exp(-dt * 22)); if (h.ot) tearOn(b, h, dt); else if (!h.weak && h.tn > .5) weaken(b, h);
     if (!h.ot) {
       // tension builds first; the biggest spots hold out longest
       const lead = b.heads.find(o => !o.ot) === h, over1 = b.P - .24;
       if (over1 > 0 && lead) {
-        const g = dt * over1 / .76 / (h.tn > HUSH && !isPore(b) ? Math.max(1.4, h.str) : h.str); h.tn += g; h.load += b.P * g; h.grown += g;
+        const g = dt * over1 / .76 / (h.tn > HUSH && !isMini(b) ? Math.max(1.4, h.str) : h.str); h.tn += g; h.load += b.P * g; h.grown += g;
         if (h.depth > 0) { h.depth = Math.max(0, h.depth - dt * over1 * .20); h.white = lerp(1, .04, h.depth); }
         if (b.false > 0 && h.tn > (b.false === 2 ? .46 : .68)) falseStart(b, h);
         if (hand.on || loop.on) feel.build(h.tn);
+        if (b.heads[0] !== h) clearTop(b, h, h.r * 1.5 + 5, dt * .55); // what the last head left slides off the next
       } else if (b.P < .2 && T - (b.lastUp || 0) > 1.2) h.tn = Math.max(0, h.tn - dt * .04);
       tight = Math.max(tight, h.tn * .75 + clamp(b.P) * .35);
       h.jit = h.tn > .45 ? ss(.45, 1, h.tn) * clamp(b.P * 1.4) : 0;
-      if (h.tn < HUSH) sfx.creak(b.P, h.tn);
+      if (h.tn < HUSH) sfx.creak(b.P, h.tn, clamp(b.R / 70));
       if (h.tn >= 1) { h.tn = 1; if (bear) breach(b, h); }
     } else if (h.q.length && h.q[0].k === 'core') { const q = h.q[0]; stepCore(b, h, q, dt, lp, bear); flow += q.go ? .8 : Math.max(0, q.ve) * .16; wet = .9; tight = Math.max(tight, q.go ? .1 : .25 + .75 * q.e * clamp(b.P * 1.6));
     } else if (h.q.length) {
       const f = Math.max(0, b.P - .17); h.jit = 0;
       const last = h.q.length === 1 && h.q[0].v < (h.q[0].k === 'paste' ? 5 : 1.5); // the last of it waits for a proper press
-      if (f > 0 && (bear || !last)) { flow += f; wet = h.q[0].k === 'cream' ? 1 : .3; push(b, h, f, dt, lp); }
+      if (act && h.sj !== b.sq && b.P > .55 && h.rt > .3 && !h.jet) { h.sj = b.sq; if (!isMini(b)) spurt(b, h, .42 * h.burst * lerp(.5, 1, 1 - b.drain) * clamp(b.P)); } // every new squeeze starts with a spurt
+      const surge = act ? 1 + .9 * Math.exp(-4 * Math.max(0, hand.t - .1)) : 1;
+      if (f > 0 && (bear || !last)) { flow += f; wet = h.q[0].k === 'cream' ? 1 : .3; push(b, h, f * surge, dt, lp); }
       tight = Math.max(tight, clamp(b.P) * .30);
     }
   }
   if (b.done) stepAfter(b, dt);
   if (b.hollow) { b.holv += ((1 - .8 * clamp(b.cal * 2) - b.hol) * 170 - b.holv * 10) * dt; b.hol += b.holv * dt; }
-  b.tight += (clamp(tight) - b.tight) * (1 - Math.exp(-dt * 14));
+  b.tight += (clamp(Math.max(tight, b.base * (1 - b.drain))) - b.tight) * (1 - Math.exp(-dt * 14));
   let left = 0; for (const h of b.heads) for (const p of h.q) left += vol(p); b.drain += (1 - left / b.total - b.drain) * (1 - Math.exp(-dt * 7));
   // redness settles once a spot is empty
   if (b.done) b.cal = Math.min(1, b.cal + dt / 38 * (b.P < .1 ? 1 : 0));
@@ -334,42 +353,49 @@ function weaken(b, h) {
   h.weak = 1; const a = rnd() * TAU, q = rr(.08, .30); h.wx = Math.cos(a) * q; h.wy = Math.sin(a) * q;
   h.ta = (hand.b === b ? Math.atan2(hand.ay, hand.ax) : loop.a) + Math.PI / 2 + rr(-.42, .42);
 }
-const tears = b => b.type !== 'black' && b.type !== 'giant'; // blackheads are already open
 const RH = h => h.r * lerp(1.42, 1.06, h.sag);                // the head's radius once it has torn
 /* 0..1.4: how much pressure was built, on average, while the skin tightened. */
 const built = h => lerp(.12, 1.4, ss(.54, .78 + .10 * h.str, h.load / Math.max(h.grown, 1e-4)));
 function breach(b, h) {
-  const m = built(h), pw = Math.min(2.1, h.burst * m); h.ot = 1; h.tn = 1; h.pw = pw; b.hv -= 7 * pw; b.fat *= .4; const p = poreOf(b, h), pore = isPore(b);
-  if (h.black) h.black = 0, h.white = 0;
-  if (tears(b)) { if (!h.weak) weaken(b, h); h.L = lerp(.42, 1.42, clamp(pw / 1.7)) * rr(.92, 1.08); h.W = lerp(.13, .42, clamp(pw / 1.7)); h.rt = 0; h.rips = 0; sfx.rip(clamp(pw / 1.6)); }
-  sfx.pop(clamp(pw / 1.7)); feel.pop(pore ? pw : Math.max(.25, pw));
-  if (!RM) { shake = Math.max(shake, pw * 5); cam.kick = Math.max(cam.kick, .03 * pw); }
-  if (!pore) { slow = .26; slowT = .12 + .13 * pw; }
+  const mini = isMini(b), m = mini ? Math.max(.85, built(h)) : built(h), pw = Math.min(3.6, h.burst * m), big = clamp((pw - 1.2) / 1.6), k = clamp(pw / 2.6), p = poreOf(b, h);
+  h.ot = 1; h.tn = 1; h.pw = pw; h.sj = b.sq; b.hv -= 8 * Math.min(pw, 2); b.fat *= .4;
+  if (!h.weak) weaken(b, h); h.L = lerp(.46, 1.42, k) * rr(.92, 1.08); h.W = lerp(.15, .44, k); h.rt = 0; h.rips = 0; sfx.rip(clamp(pw / 2));
+  sfx.pop(clamp(.10 + pw / 1.9), big); feel.pop(Math.max(.3, pw)); wave(p.x, p.y, pw);
+  if (!RM) { shake = Math.max(shake, Math.min(14, pw * 5.5)); cam.kick = Math.max(cam.kick, Math.min(.10, .036 * pw)); }
+  if (!mini) { slow = .26; slowT = .09 + .13 * pw; }
   if (pw > .36) {
     // the harder it was loaded, the more of the contents leave in one go
-    const c = h.q.find(q => q.k === 'cream'), n = Math.round(6 + 12 * pw); if (c) c.v = Math.max(2, Math.round(c.v * (1 - .42 * clamp(pw / 1.6))));
-    h.jet = { n, i: 0, t: 0, len: .05 + .085 * pw, dir: tears(b) ? h.ta + (rnd() < .5 ? Math.PI : 0) : rnd() * TAU, pw, beats: 1 + Math.round(1.5 * pw), prev: null };
-    film(p.x, p.y, 17 * pw, 0, .05, .6, .16);
-    if (h.load / h.grown > h.mir && b.sq > 1 && tears(b)) { shootMirror(b, h, pw); if (!RM) { slow = .09; slowT = FLY + .10; } }
-  } else if (!pore) { drops.push({ x: p.x + rr(-3, 3), y: p.y + h.r * 1.75, v: rr(1.5, 2.1), bl: b.deep ? .5 : .12, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T }); for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.4, 2.4), .15, 34); }
-  if (!pore && !shots.length) say(m > 1.12 && pw > .6 ? pick(['What a burst. You built that up perfectly.', 'All that pressure in one go.', 'Huge. That is what patience does.']) : pw <= .36 ? 'Only a dribble. Steady pulses build a bigger burst.' : m > .62 ? 'There it goes.' : 'A small one. Steady pulses build a bigger burst.');
+    const c = h.q.find(q => q.k === 'cream'); if (c) c.v = Math.max(2, Math.round(c.v * (1 - .42 * clamp(pw / 1.6))));
+    h.jet = { n: Math.round(7 + 16 * pw), i: 0, t: 0, len: .05 + .10 * pw, dir: h.ta + (rnd() < .5 ? Math.PI : 0), pw, beats: 1 + Math.round(1.5 * pw), prev: [] };
+    film(p.x, p.y, 15 * Math.min(pw, 2.4), 0, .05, .6, .16);
+    for (let i = 0; i < 9 * pw; i++) { const o = crumb(b, p.x, p.y, rr(.7, 1.5), rr(0, .2), rr(90, 210) * (.6 + .3 * pw)); o.wet = 1; o.lump = .1; } // a fine spray all round
+    if (h.load / h.grown > h.mir && b.sq > 1) { shootMirror(b, h, pw); if (!RM) { slow = .09; slowT = FLY + .10; } }
+  } else { drops.push({ x: p.x + rr(-3, 3), y: p.y + h.r * 1.75, v: rr(1.5, 2.1), bl: b.deep ? .5 : .12, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T }); for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.4, 2.4), .15, 34); }
+  if (mini) { if (!stat.mini) { stat.mini = 1; say('Pop. The small ones go in one squeeze.'); } }
+  else if (!shots.length) say(m > 1.12 ? b.type === 'monster' && b.heads.some(o => !o.ot) ? pick(['One head down. The next is angrier.', 'There goes another. Keep the pressure on.']) : pick(['What a burst. You built that up perfectly.', 'All that pressure in one go.', 'Huge. That is what patience does.']) : m < .3 ? 'Only a dribble. Steady pulses build a bigger burst.' : m > .62 ? 'There it goes.' : 'A small one. Steady pulses build a bigger burst.');
+}
+/* What is still under pressure behind an open head comes out in a jet when you bear down again. */
+function spurt(b, h, w) {
+  if (w < .14) return; w = Math.min(w, 1.5); h.jet = { n: Math.round(4 + 12 * w), i: 0, t: 0, len: .06 + .08 * w, dir: h.ta + (rnd() < .5 ? Math.PI : 0) + rr(-.3, .3), pw: w, beats: 1, prev: [] };
+  b.hv -= 3 * w; sfx.spurt(clamp(w)); feel.spurt(clamp(w)); const p = poreOf(b, h); if (w > .55) wave(p.x, p.y, w * .7); if (!RM) shake = Math.max(shake, 3 * w);
 }
 /* The slit runs in jerks, and the contents leave in spurts that weaken. */
 function tearOn(b, h, dt) {
   h.sag += (1 - h.sag) * (1 - Math.exp(-dt * 4.5));
-  if (tears(b)) {
+  {
     h.rt += dt; const st = h.rt < .022 ? .40 : h.rt < .055 ? .74 : 1, k = st < .5 ? 1 : st < 1 ? 2 : 3; if (k > h.rips) { h.rips = k; if (k > 1 && h.pw > .5) b.hv -= 1.5; }
     const push = h.q.length ? clamp(b.P) : 0, co = h.q.length && h.q[0].k === 'core' ? h.q[0] : null, hug = co ? coreSee(co) / RH(h) : 0; // what comes through spreads the lips
     h.tl += (Math.max(h.L * st * (co && !co.go ? .86 : 1), hug * 1.36) - h.tl) * (1 - Math.exp(-dt * 95));
     h.tw += ((co ? hug * 1.02 : h.W * st * ((h.q.length ? .62 : .36) + .60 * push + .55 * Math.exp(-h.rt * 7))) - h.tw) * (1 - Math.exp(-dt * 60)); h.white += (.10 - h.white) * (1 - Math.exp(-dt * 7));
-  } else h.white *= Math.exp(-dt * 20);
+  }
   const J = h.jet; if (!J) return; J.t += dt; const p = poreOf(b, h), pw = J.pw;
   while (J.i < J.n && J.t >= J.len * J.i / J.n) {
-    const t = J.i / J.n, beat = .5 + .5 * Math.cos(t * J.beats * TAU), a = J.dir + (rnd() - .5) * (.34 + .5 * t) + (rnd() < .12 ? rr(-1.5, 1.5) : 0);
-    const v = lerp(265, 45, Math.pow(t, .75)) * (.42 + .52 * pw) * lerp(.68, 1.08, beat) * rr(.85, 1.12), z = (rnd() < .16 ? rr(3.6, 5.4) : lerp(1.5, 3.2, rnd())) * (.80 + .16 * pw) * lerp(.72, 1.15, beat);
-    const at = tears(b) ? rr(-.6, .6) * h.tl * RH(h) : 0, x = p.x + Math.cos(h.ta) * at + Math.cos(a) * 2, y = p.y + Math.sin(h.ta) * at + Math.sin(a) * 2;
-    const o = blob(b, x, y, z, rr(0, .22), 1); o.air = true; o.z = 2 + t * 3; o.vx = Math.cos(a) * v; o.vy = Math.sin(a) * v; o.vz = lerp(235, 95, t) * (.52 + .34 * pw) * rr(.85, 1.1); o.jx = p.x; o.jy = p.y;
-    if (J.prev && beat > .3 && rnd() < .8) links.push({ a: J.prev, b: o, r: Math.min(J.prev.r, o.r) * .70, len: 7, max: rr(26, 60), tone: .1, wet: 1 }); J.prev = o; J.i++;
+    const t = J.i / J.n, beat = .5 + .5 * Math.cos(t * J.beats * TAU), q = rnd(), side = pw > 1 && q < .30 ? 1 : 0, up = pw > .8 && q > .86; // it also escapes from the other end, and straight up at you
+    const a = J.dir + side * Math.PI + (rnd() - .5) * (.34 + .5 * t) + (rnd() < .12 ? rr(-1.5, 1.5) : 0), far = pw < 1.7 ? .42 + .52 * pw : 1.304 + .24 * (pw - 1.7);
+    const v = lerp(300, 50, Math.pow(t, .8)) * far * lerp(.68, 1.08, beat) * rr(.85, 1.12) * (up ? .22 : 1), z = (rnd() < .2 ? rr(3.6, 5.6) : lerp(1.5, 3.4, rnd())) * (.80 + .17 * Math.min(pw, 3)) * lerp(.72, 1.15, beat);
+    const at = rr(-.6, .6) * h.tl * RH(h), x = p.x + Math.cos(h.ta) * at + Math.cos(a) * 2, y = p.y + Math.sin(h.ta) * at + Math.sin(a) * 2;
+    const o = blob(b, x, y, z, rr(0, .22), 1); o.air = true; o.z = 2 + t * 3; o.vx = Math.cos(a) * v; o.vy = Math.sin(a) * v; o.vz = lerp(245, 100, t) * (.52 + .32 * Math.min(pw, 2.8)) * rr(.85, 1.1) * (up ? 1.35 : 1); o.jx = p.x; o.jy = p.y;
+    const pr = J.prev[side]; if (!up) { if (pr && beat > .3 && rnd() < .85) links.push({ a: pr, b: o, r: Math.min(pr.r, o.r) * .72, len: 7, max: rr(28, 70), tone: .1, wet: 1 }); J.prev[side] = o; } J.i++;
   }
   if (J.i >= J.n) h.jet = null;
 }
@@ -382,10 +408,10 @@ function push(b, h, f, dt, lp) {
     while (h.em >= 1 && p.v > 0) { h.em--; p.v--; const a = rnd() * TAU, sl = h.tl * RH(h) * rr(-.55, .55), o = blob(b, at.x + Math.cos(h.ta) * sl + Math.cos(a) * 1.5, at.y + Math.sin(h.ta) * sl + Math.sin(a) * 1.5, rr(3.6, 5.6) * (b.R > 38 ? 1.15 : 1), rr(0, .16), 1); o.vx = Math.cos(a) * 22; o.vy = Math.sin(a) * 22 + 6; o.puddle = 1; o.cream = 1; const m = h.lastC; if (m && !m.dead && hyp(m.x - o.x, m.y - o.y) < 16) links.push({ a: m, b: o, r: Math.min(m.r, o.r) * .86, len: 9, max: 24, tone: (m.tone + o.tone) / 2, wet: 1, goo: 1 }); h.lastC = o; }
     if (p.v <= 0) nextPhase(b, h);
   } else if (p.k === 'paste') {
-    const L = Math.min(p.v, f * dt * (b.type === 'giant' ? 118 : isPore(b) ? 62 : 84)); p.v -= L;
+    const L = Math.min(p.v, f * dt * (b.big ? 112 : isMini(b) ? 165 : 92)); p.v -= L;
     let s = h.strand; if (!s || !s.on) s = h.strand = newStrand(b, h, p); s.feed += L; s.len += L; s.drive = f;
     const t = 1 - p.v / p.len, seg = s.seg;
-    while (s.feed >= seg) { s.feed -= seg; const tn = p.t0 > .8 ? lerp(1, p.t1, ss(.03, .17, t)) : lerp(p.t0, p.t1, t); addNode(s, at, p.r, clamp(tn + rr(-.05, .05)));
+    while (s.feed >= seg) { s.feed -= seg; const tn = lerp(p.t0, p.t1, t); addNode(s, at, p.r, clamp(tn + rr(-.05, .05)));
       if (p.brk && s.n.length > 6 && rnd() < p.brk * .13) { s.on = false; h.strand = null; s.free = T; break; } }
     if (p.v <= .01) nextPhase(b, h);
   }
@@ -400,18 +426,18 @@ function stepCore(b, h, p, dt, lp, bear) {
   const tgt = on ? Math.min(lim, .16 + f * 1.35) : .06 + .16 * p.grip; p.ve += ((tgt - p.e) * (on ? 150 : 210) - p.ve * (on ? 17 : 15)) * dt; p.e = clamp(p.e + p.ve * dt, 0, 1);
   if (on && p.e > lim * .72 && p.left > 0) {
     const g = Math.min(p.left, dt * f * (lp > .2 ? .55 : 1.25)); p.grip += g; p.left -= g; p.load += b.P * g; p.grown += g; h.L = p.L0 * lerp(1, 1.22, clamp(p.grip));
-    if (p.grip < HUSH) { sfx.creak(b.P, .35 + .6 * p.grip); feel.build(.35 + .6 * p.grip); }
+    if (p.grip < HUSH) { sfx.creak(b.P, .35 + .6 * p.grip, clamp(b.R / 70)); feel.build(.35 + .6 * p.grip); }
     if (p.th > 0 && p.grip > 1 - p.th * .22) { p.th--; sfx.snapThread(); } // a thread holding it lets go
   } else if (on && p.left <= 0 && !p.hint && hand.t > .9) { p.hint = 1; say('Let go so it slips back, then push again.'); }
   if (on) p.up = 1; else if (p.up && p.e > .2) { p.up = 0; sfx.suck(p.e); feel.slip(); b.hv -= 2.5 * p.e; }
-  clearTop(b, h, p, dt * (on ? 1 : .35));
+  clearTop(b, h, coreSee(p) * 1.15 + 8 + 9 * Math.max(p.e, p.grip), dt * (on ? 1 : .35));
   h.jit = ss(.5, 1, p.grip) * clamp(b.P * 1.3) * .8;
   if (p.grip >= 1) { p.grip = 1; if (bear) freeCore(b, h, p); }
 }
 /* As it rises, what lies over and around the core slides off the swelling, so it stands on clear skin. */
 const muckOf = b => { const L = []; for (const o of body) if (o.own === b && !o.air) L.push(o); for (const t of strands) if (t.b === b && !t.on) for (const o of t.n) L.push(o); return L; };
-function clearTop(b, h, p, dt) {
-  const c = poreOf(b, h), R = coreSee(p) * 1.15 + 8 + 9 * Math.max(p.e, p.grip), nx = -Math.sin(h.ta), ny = Math.cos(h.ta), k0 = ny < 0 ? -1 : 1;
+function clearTop(b, h, R, dt) {
+  const c = poreOf(b, h), nx = -Math.sin(h.ta), ny = Math.cos(h.ta), k0 = ny < 0 ? -1 : 1;
   for (const o of muckOf(b)) { const dx = o.x - c.x, dy = o.y - c.y, l = hyp(dx, dy) || .1, m = R + o.r * .85; if (l >= m) continue; const w = 1 - l / m, k = Math.min(m - l, dt * (70 + 130 * w)), ux = dx / l + nx * k0 * w * .9, uy = dy / l + ny * k0 * w * .9 + .15, q = hyp(ux, uy) || 1; o.x += ux / q * k; o.y += uy / q * k; if (o.st) { o.ox += ux / q * k; o.oy += uy / q * k; o.st.calm = 0; } }
 }
 function clearWay(b, h, far) { // the direction along the split with least in the way, downhill if there is nothing in it
@@ -422,10 +448,10 @@ const coreTone = (p, u) => lerp(-.95, -.35, ss(p.r * 1.4, p.r * 3.2, u)) + rr(-.
 function freeCore(b, h, p) {
   const m = lerp(.12, 1.4, ss(.55, 1.1, p.load / Math.max(p.grown, 1e-4))), c = poreOf(b, h), w = clamp(.35 + .65 * m, .4, 1.25); p.m = m; p.w = w; p.go = 1; h.jit = 0;
   p.whole = m > .5; p.end = p.r * 2.9 + p.root * (p.whole ? 1 : rr(.22, .4));
-  const a = clearWay(b, h, 95), seg = 1.35, s = p.s = { b, h, n: [], r: 2.4, seg, feed: 0, len: 0, on: true, free: 0, a, w: rnd() * 99, calm: 0, gap: Math.ceil(p.r * 2.4 / seg), drive: 0 };
+  const a = clearWay(b, h, 60 + p.r * 4), seg = 1.35, s = p.s = { b, h, n: [], r: 2.4, seg, feed: 0, len: 0, on: true, free: 0, a, w: rnd() * 99, calm: 0, gap: Math.ceil(p.r * 2.4 / seg), drive: 0 };
   p.a = a; const n = Math.round(p.r / seg); for (let i = 0; i <= n; i++) { p.u = i * seg; const x = c.x + Math.cos(a) * (n - i) * seg, y = c.y + Math.sin(a) * (n - i) * seg; s.n.push({ x, y, ox: x, oy: y, r: coreR(p, p.u), tone: coreTone(p, p.u), wet: .9, seed: rnd(), kx: 0, ky: 0, own: b, st: s }); }
-  strands.push(s); h.strand = s; b.hv -= 9 * w; b.fat *= .4; if (hand.b === b) hand.v -= 6 * w;
-  sfx.core(w); feel.core(w); slow = .20; slowT = .26 + .16 * w; if (!RM) { cam.kick = .06 * w; shake = Math.max(shake, 5 * w); } b.ring = 0; film(c.x, c.y, 15 * w, 0, .10, .6, .22);
+  strands.push(s); h.strand = s; wave(c.x, c.y, w * lerp(.9, 1.6, clamp((p.r - 8) / 7))); b.hv -= 9 * w; b.fat *= .4; if (hand.b === b) hand.v -= 6 * w;
+  sfx.core(w); feel.core(w); slow = .20; slowT = .26 + .16 * w; if (!RM) { cam.kick = .07 * w; shake = Math.max(shake, 7 * w); } b.ring = 0; film(c.x, c.y, 15 * w, 0, .10, .6, .22);
   for (let i = 0; i < Math.round(3 + 4 * w); i++) { const o = crumb(b, c.x, c.y, lerp(.6, 2.6, rnd() * rnd()), rr(0, .2), rr(35, 95) * w); o.wet = 1; o.lump = .2; }
 }
 /* The root is drawn out behind it, thinning to nothing. */
@@ -436,7 +462,7 @@ function slideCore(b, h, p, dt) {
   p.vis = coreR(p, p.u); p.v = 1 - k; if (p.u >= p.end) nextPhase(b, h);
 }
 function nextPhase(b, h) {
-  const was = h.q.shift(); h.em = 0;
+  const was = h.q.shift(); h.em = 0; if (was.k === 'core') { b.hollow = 1; stat.cores += was.whole ? 1 : 0; h.jet = null; h.rt = Math.max(h.rt, .2); spurt(b, h, .16 + was.r * .055 * was.w); } // what was dammed up behind it follows
   if (h.q.length && h.q[0].k === 'core') { endStrand(h, false); return; }
   if (!h.q.length) { if (!solidsLeft(b)) freed(b, h, was); else { endStrand(h, true); b.hv -= 3; sfx.freed(.1); feel.fizzle(); } }
 }
@@ -448,13 +474,12 @@ function endStrand(h, thread) {
 }
 /* The last of it comes free: time stretches, the skin sinks and springs back, or drops into the hollow a core leaves. */
 function freed(b, h, was) {
-  const co = was.k === 'core'; b.done = true; b.doneT = T; const big = clamp(b.R / 45, .15, 1.25);
+  const co = was.k === 'core', mini = isMini(b); b.done = true; b.doneT = T; const big = clamp(b.R / 45, .15, 1.25);
   endStrand(h, was.k !== 'cream');
-  if (co) { b.hollow = 1; b.hv -= 8; sfx.slurp(); feel.snap(); slow = Math.min(slow, .45); slowT = .10; stat.cores += was.whole ? 1 : 0; }
-  else { b.hv -= 13 + 7 * big; if (hand.b === b) hand.v -= 7; sfx.freed(clamp(big)); feel.freed(big, isPore(b)); if (!isPore(b)) { slow = .20; slowT = .30 + .22 * big; if (!RM) { cam.kick = .055 * big; shake = Math.max(shake, 3.5 * big); } } b.ring = 0; }
-  b.seep = isPore(b) ? 0 : .55;
-  isPore(b) ? stat.pores++ : stat.spots++; if (b.type === 'giant') { stat.giant = true; best.giant++; }
-  if (!isPore(b)) { const q = b.qt ? b.qs / b.qt : .8; say(co ? was.whole ? 'Core and root, out whole.' : 'The root snapped. Steadier squeezes bring it out whole.' : b.type === 'giant' ? 'What a strand. That is a rare one.' : q > .8 ? 'Clean release. Textbook technique.' : 'Out it comes.'); }
+  if (co) { b.hv -= 8; sfx.slurp(); slow = Math.min(slow, .45); slowT = .10; }
+  else { b.hv -= 13 + 7 * big; if (hand.b === b) hand.v -= 7; sfx.freed(mini ? .1 : clamp(big)); feel.freed(big, mini); if (!mini) { slow = .20; slowT = .24 + .22 * big; if (!RM) { cam.kick = .06 * big; shake = Math.max(shake, 4 * big); } } b.ring = 0; }
+  b.seep = mini ? .3 : .55; stat.spots++;
+  if (!mini) { const q = b.qt ? b.qs / b.qt : .8; say(b.type === 'monster' ? 'You beat the big one. Look at the size of that hole.' : co ? was.whole ? 'Core and root, out whole.' : 'The root snapped. Steadier squeezes bring it out whole.' : q > .8 ? 'Clean release. Textbook technique.' : 'Out it comes.'); }
   drawGoals();
 }
 /* Empty spots still answer: clear fluid, then a bead of blood, then nothing. */
@@ -505,16 +530,19 @@ function stepBody(dt) {
       o.vz -= 900 * dt; o.z += o.vz * dt; o.x += o.vx * dt; o.y += o.vy * dt; const v = hyp(o.vx, o.vy); o.ang = Math.atan2(o.vy, o.vx); o.asp += (1 + clamp(v / 260) * .9 - o.asp) * .3;
       if (o.z <= 0) { // splat
         if (o.jx !== undefined) stat.jet = Math.max(stat.jet, hyp(o.x - o.jx, o.y - o.jy));
-        o.z = 0; o.air = false; o.puddle = .35; const v2 = hyp(o.vx, o.vy); o.asp = 1 + clamp(v2 / 230) * .75; o.flat = lerp(.86, .52, clamp((v2 + Math.abs(o.vz)) / 330) * clamp(o.wet)); o.r *= 1.10; o.lump = Math.max(o.lump, o.wet > .8 ? .2 : .42);
+        o.z = 0; o.air = false; o.puddle = .35; const v2 = hyp(o.vx, o.vy); const hit = clamp((v2 + Math.abs(o.vz)) / 420) * clamp(o.wet); o.asp = 1 + clamp(v2 / 300) * 1.15; o.flat = Math.min(lerp(.86, .40, hit), clamp(4.2 / o.r, .36, .9)); o.r *= 1.08 + .10 * hit; o.lump = Math.max(o.lump, o.wet > .8 ? .2 : .42);
         o.vx *= .13; o.vy *= .13; sfx.splat(o.r); film(o.x, o.y, o.r * 1.7, .05, 0, .45 * o.wet, 0);
-        if (o.r > 3.4 && rnd() < .45) for (let i = 0; i < 1; i++) { const a = o.ang + rr(-.8, .8), d = o.r * rr(1.5, 2.7), q = blob(o.own, o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, rr(.8, 1.7), o.tone, 1); q.flat = .7; q.asp = 1.35; q.ang = a; }
+        if (o.r > 3 && rnd() < .3 + .5 * hit) for (let i = 0; i < 1 + (rnd() < hit); i++) { const a = o.ang + rr(-.55, .55), d = o.r * o.asp * rr(1.3, 2.6), q = blob(o.own, o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, rr(.8, 1.7), o.tone, 1); q.flat = .7; q.asp = 1.35; q.ang = a; }
       }
       continue;
     }
+    if (o.age > 6 && o.r < 2.3 && !o.hot) { o.r -= dt * .22; if (o.r < .6) o.dead = 1; } // fine specks dry up by themselves
     if (o.age > 24 && !o.hot) continue;
     if (o.puddle > 0) { const k = Math.min(o.puddle, dt * .9); o.puddle -= k; o.r *= 1 + .50 * k; o.flat -= .46 * k; }
     const g = o.wet > .5 ? (o.r - 2.2) * 2.6 * ss(.5, 1, o.wet) : 0, k = Math.exp(-dt * 9); o.vx *= k; o.vy = o.vy * k + g * dt * 4; o.x += o.vx * dt; o.y += o.vy * dt; o.wet = Math.max(.40, o.wet - dt * .022);
   }
+  if (over) { for (const o of body) if ((o.r -= dt * 6) < .6) o.dead = 1; for (const t of strands) t.n = t.n.filter(o => (o.r -= dt * 6) > .6); } // the last few bits go with the final wipe
+  if (body.some(o => o.dead)) { body = body.filter(o => !o.dead); links = links.filter(k => !k.a.dead && !(k.b && k.b.dead)); }
   // fresh cream crowds itself outward and settles into one mass
   const L = body.filter(o => !o.air && o.age < 7);
   for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (a.own !== b.own) continue; const dx = a.x - b.x, dy = a.y - b.y, m = (a.r + b.r) * .52; if (Math.abs(dx) > m || Math.abs(dy) > m) continue; const l = hyp(dx, dy) || .01; if (l < m) { const k = (m - l) / l * .16; a.x += dx * k; a.y += dy * k; b.x -= dx * k; b.y -= dy * k; } }
@@ -601,11 +629,11 @@ function film(x, y, r, grease, blood, wet, sore, streak, ang, asp) {
 }
 function grid(x, y, r, v, s) { const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), y0 = Math.floor((y - r) / CELL), y1 = Math.floor((y + r) / CELL); for (let j = Math.max(0, y0); j <= Math.min(GY - 1, y1); j++) for (let i = Math.max(0, x0); i <= Math.min(GX - 1, x1); i++) { const d = hyp((i + .5) * CELL - x, (j + .5) * CELL - y); const k = j * GX + i; if (s < 0) mess[k] = Math.max(0, mess[k] - v * ss(1, .25, d / r)); else if (d < r + CELL * .5) mess[k] = Math.min(1, mess[k] + v); } }
 const messy = () => { let s = 0; for (const v of mess) if (v > .13) s++; return s; };
-const debris = () => body.length + strands.reduce((s, t) => s + t.n.length, 0) + hairs.filter(h => h.out).length;
+const debris = () => body.reduce((s, o) => s + (o.r > 2.3), 0) + strands.reduce((s, t) => s + t.n.length, 0);
 
 /* ------------------------------------------------------------------ cotton pad */
 const pad = {
-  on: false, x: 0, y: 0, lx: 0, ly: 0, show: 0, load: 0, R: 44, a: 0, v: 0, told: 0, wetIn: 0,
+  on: false, x: 0, y: 0, lx: 0, ly: 0, show: 0, load: 0, R: 66, a: 0, v: 0, told: 0, wetIn: 0,
   c: document.createElement('canvas'), st: document.createElement('canvas'),
   init() {
     const S = 256; this.c.width = this.c.height = this.st.width = this.st.height = S; const g = this.c.getContext('2d'), R = 116;
@@ -629,53 +657,29 @@ function wipe(x, y) {
   const a = Math.atan2(dy, dx), R = pad.R, soaked = pad.load > 1, eff = soaked ? .10 : 1 - .45 * pad.load; let got = 0, gotB = 0;
   const hit = (o) => {
     const d = hyp(o.x - x, o.y - y); if (d > R + o.r * .3) return false;
-    o.hot = 1; o.age = Math.min(o.age, 5); o.wet = Math.max(o.wet, .5); o.x += dx * .74 + rr(-.3, .3); o.y += dy * .74 + rr(-.3, .3); o.ox = o.x; o.oy = o.y; const r0 = o.r; o.r -= l * .10 * (soaked ? .2 : 1) * (1 + 2.2 / o.r); if (o.flat) o.flat = Math.max(.4, o.flat - l * .01);
+    o.hot = 1; o.age = Math.min(o.age, 5); o.wet = Math.max(o.wet, .5); o.x += dx * .5 + rr(-.3, .3); o.y += dy * .5 + rr(-.3, .3); o.ox = o.x; o.oy = o.y; const r0 = o.r; o.r -= l * .30 * (soaked ? .10 : 1) * (1 + 2.6 / o.r); if (o.flat) o.flat = Math.max(.4, o.flat - l * .01);
     got += (r0 - Math.max(0, o.r)) * r0; if (rnd() < .5) pad.stain(o.x, o.y, r0 * .8, o.tone > .7 ? 'dark' : 'pus', .30); return o.r < 1.1;
   };
   for (let i = body.length - 1; i >= 0; i--) if (!body[i].air && hit(body[i])) { const o = body[i]; o.dead = 1; body.splice(i, 1); }
   for (let i = strands.length - 1; i >= 0; i--) { const s = strands[i]; if (s.on) continue; let any = 0; for (let j = s.n.length - 1; j >= 0; j--) if (hit(s.n[j])) { s.n[j].dead = 1; // split where it is wiped away
       const rest = s.n.splice(j); rest.shift(); any = 1; if (rest.length) strands.push({ ...s, n: rest, calm: 0 }); } if (any) s.calm = 0; if (!s.n.length) strands.splice(i, 1); }
   links = links.filter(k => !k.a.dead && !(k.b && k.b.dead));
-  for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i]; if (hyp(d.x - x, d.y - y) < R) { pad.stain(d.x, d.y, 5 + 5 * Math.sqrt(d.v), d.bl > .4 ? 'blood' : 'clear', .55); gotB += d.v * d.bl; pad.load += d.v * .012; drops.splice(i, 1); } }
-  for (const h of hairs) if (h.out && !h.held && hyp(h.x - x, h.y - y) < R + 6) h.gone = 1; hairs = hairs.filter(h => !h.gone);
+  for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i]; if (hyp(d.x - x, d.y - y) < R) { pad.stain(d.x, d.y, 5 + 5 * Math.sqrt(d.v), d.bl > .4 ? 'blood' : 'clear', .55); gotB += d.v * d.bl; pad.load += d.v * .005; drops.splice(i, 1); } }
   // lift what is already smeared, then leave a little behind if fresh muck was just picked up
-  const i = clamp(Math.floor(y / CELL), 0, GY - 1) * GX + clamp(Math.floor(x / CELL), 0, GX - 1), m = mess[i]; const n = l * .034 * eff;
+  const i = clamp(Math.floor(y / CELL), 0, GY - 1) * GX + clamp(Math.floor(x / CELL), 0, GX - 1), m = mess[i]; const n = l * .085 * eff;
   bFs.add(x, y, R, n * .95, 1, a, n * .85, n * 1.6, rnd() * 9, 0, 0, 0); grid(x, y, R, n * .9, -1);
-  if (m > .1) { pad.load += l * m * .0011; if (rnd() < .3) pad.stain(x + rr(-16, 16), y + rr(-16, 16), 7, m > .3 && rnd() < .3 ? 'blood' : 'pus', .13); }
-  pad.load += got * .00030 + gotB * .01; film(x, y, R * .8, 0, 0, 0, .006 * l * .3);
-  if (got > .3 || soaked && m > .05) { const g = clamp(got * .012 + (soaked ? .05 : 0), .02, .20); film(x + dx * .4, y + dy * .4, R * .74, g, 0, .10, 0, 1, a, 1.15); }
-  pad.load += wipeGlass(x, y, dx, dy, l, eff) * .000055;
+  if (m > .1) { pad.load += l * m * .0003; if (rnd() < .3) pad.stain(x + rr(-16, 16), y + rr(-16, 16), 7, m > .3 && rnd() < .3 ? 'blood' : 'pus', .13); }
+  pad.load += got * .00006 + gotB * .003; film(x, y, R * .8, 0, 0, 0, .006 * l * .3);
+  if (got > .3 || soaked && m > .05) { const g = clamp(got * .004 + (soaked ? .05 : 0), .008, soaked ? .20 : .07); film(x + dx * .4, y + dy * .4, R * .74, g, 0, .10, 0, 1, a, 1.15); }
+  pad.load += wipeGlass(x, y, dx, dy, l, eff) * .00003;
   if (gotB > .2) film(x + dx, y + dy, R * .7, 0, clamp(gotB * .10, .05, .24), .2, 0, 1, a, 1.2);
   dirt(); if (pad.load > 1 && !pad.told) { pad.told = 1; say('This pad is soaked and only smears. Tap Pad for a fresh one.'); }
 }
 
-/* ------------------------------------------------------------------ hairs */
-function hair(x, y, a) { return { x, y, a, L: rr(44, 72), c: rr(-.5, .5), w: rr(1.5, 2.1), rx: x, ry: y, g: 0, held: false, out: false, tug: 0, str: rr(.30, .5), pts: null, tent: 0, fa: a, hx: 0, hy: 0, root: rr(9, 13) }; }
-function hairAt(h, t, L = h.L) { const n = 10; let x = 0, y = 0; const d = L * t / n; for (let i = 0; i < n; i++) { const a = h.fa + h.c * (i + .5) / n * t; x += Math.cos(a) * d; y += Math.sin(a) * d; } return [h.x + x, h.y + y]; }
-function grab(x, y) {
-  let bh = null, bd = 16 / Math.min(1.2, scale()) + 8, bt = 0;
-  for (const h of hairs) if (!h.out) for (let t = .12; t <= 1; t += .08) { const p = hairAt(h, t), d = hyp(p[0] - x, p[1] - y); if (d < bd) { bd = d; bh = h; bt = t; } }
-  if (bh) { bh.held = true; bh.g = clamp(bt, .3, .92); tw.h = bh; sfx.steel(); feel.touch(); } return !!bh;
-}
-function stepHairs(dt) {
-  for (const h of hairs) {
-    if (h.out) { if (!h.held && h.fall > 0) { h.fall -= dt; h.y += 22 * dt; h.x += Math.sin(T * 5) * 4 * dt; } h.tent *= Math.exp(-dt * 10); continue; }
-    if (h.held) {
-      const Lg = h.L * h.g, dx = tw.x - h.rx, dy = tw.y - h.ry, d = hyp(dx, dy), ex = d - Lg; h.tent = clamp(ex, 0, 26);
-      if (ex > 0) { h.tug += dt * clamp(ex / 16, 0, 1.6) / h.str * (.55 + .45 * Math.max(0, Math.cos(Math.atan2(dy, dx) - h.a))); if (rnd() < dt * 26) sfx.creak(.35 + h.tug * .3, h.tug); feel.tug(h.tug); }
-      else h.tug = Math.max(0, h.tug - dt * .6);
-      const u = d || 1, k = h.tent * .34; h.x = h.rx + dx / u * k; h.y = h.ry + dy / u * k;
-      if (h.tug >= 1) { h.out = true; h.held = false; h.fall = 0; stat.hairs++; sfx.pluck(); feel.snap(); if (!RM) shake = 1.6; h.oa = Math.atan2(dy, dx); h.x = tw.x - Math.cos(h.oa) * Lg; h.y = tw.y - Math.sin(h.oa) * Lg; h.carry = true; h.fa = h.oa; h.c *= .6;
-        film(h.rx, h.ry, 9, 0, .02, 0, .5); film(h.rx, h.ry, 2.2, 0, .85, .3, 0); film(h.rx, h.ry, 1.5, 0, .7, .2, 0); h.dot = 1; drawGoals(); say(stat.hairs === 1 ? 'Root and all.' : ''); }
-    } else { h.tent *= Math.exp(-dt * 14); h.x += (h.rx - h.x) * .2; h.y += (h.ry - h.y) * .2; h.tug = Math.max(0, h.tug - dt); }
-  }
-}
-function letGo() { const h = tw.h; if (h) { h.held = false; if (h.out) { h.carry = false; h.fall = .35; } } tw.h = null; }
-
 /* ------------------------------------------------------------------ loop tool */
 function loopTarget() {
   loop.tgt = null; if (!loop.on) return; let bd = 1e9;
-  for (const b of B) for (const h of b.heads) { const c = poreOf(b, h), d = hyp(c.x - loop.x, c.y - loop.y), lim = isPore(b) ? 13 : h.r + 9; const use = isPore(b) || b.type === 'giant' ? h.q.length : h.ot && h.q.length || b.done; if (use && d < lim && d < bd) { bd = d; loop.tgt = { b, h, acc: Math.exp(-Math.pow(d / 9.5, 2)) }; } }
+  for (const b of B) for (const h of b.heads) { const c = poreOf(b, h), d = hyp(c.x - loop.x, c.y - loop.y), lim = isMini(b) ? 15 : h.r + 9; const use = h.q.length && (h.ot || isMini(b)) || b.done; if (use && d < lim && d < bd) { bd = d; loop.tgt = { b, h, acc: Math.exp(-Math.pow(d / 9.5, 2)) }; } }
 }
 
 /* ------------------------------------------------------------------ simulation step */
@@ -684,14 +688,14 @@ function step(dt) {
   if (tool === 'loop') { loop.p += ((loop.on ? 1 : 0) - loop.p) * (1 - Math.exp(-dt * 9)); loopTarget(); } else { loop.on = false; loop.p *= .8; loop.tgt = null; }
   for (const b of B) stepSpot(b, dt);
   for (const s of strands) stepStrand(s, dt); strands = strands.filter(s => s.n.length);
-  stepBody(dt); stepDrops(dt); stepHairs(dt); pad.v *= Math.exp(-dt * 9);
+  stepWaves(dt); stepBody(dt); stepDrops(dt); pad.v *= Math.exp(-dt * 9);
 }
 let lean = 0, leanT = 0;
 function advise(dt) { // speak up about technique, sparingly
   const b = hand.b; if (!b || !hand.on || b.done || hand.t < .45) return; hand.warned -= dt; if (hand.warned > 0) return; const t = technique(b), n = b.heads.find(h => h.q.length);
   let m = '';
   if (b.fat > .82) m = 'Ease off. Let it refill, then go again.';
-  else if (!isPore(b) && t.an < .6) m = 'Pinch across the long side for more pressure.';
+  else if (t.an < .6) m = 'Pinch across the long side for more pressure.';
   else if (t.de < .55) m = t.wide ? 'A little closer in.' : b.deep ? 'It sits deep. Start your press wider.' : 'Start a little wider.';
   else if (t.ce < .6) m = 'Keep it centred between your fingers.';
   else if (n && !n.ot && n.tn > .72) m = 'Hold it, it is about to go.';
@@ -703,11 +707,12 @@ function frame(real) {
   sfx.ooze(oozeNow, oozeWet, real); if (hand.on || loop.on) feel.ooze(oozeNow); feel.frame(); sfx.wipe(pad.on ? pad.v * .5 : 0); advise(real);
   stepGlass(real); shake *= Math.exp(-real * 9); cam.kick *= Math.exp(-real * 5);
   if (pan.on || Math.abs(cam.vx) + Math.abs(cam.vy) > 2) { if (!pan.on) { cam.tx += cam.vx * real; cam.ty += cam.vy * real; const k = Math.exp(-real * 4.5); cam.vx *= k; cam.vy *= k; } clampCam(); cam.x = cam.tx; cam.y = cam.ty; }
-  if (pad.on || tw.on) edge(real);
-  leanT = hand.on ? .55 : leanT - real; const hb = hand.b, hh = hb && leanT > 0 && !RM && !isPore(hb) && !hb.done && hb.heads.find(h => !h.ot || h.rt < .11 || h.q[0] && h.q[0].k === 'core'); lean += ((hh ? hh.ot && hh.q[0] && hh.q[0].k === 'core' ? .14 + .14 * hh.q[0].grip : .26 * ss(.45, 1, hh.tn) : 0) - lean) * (1 - Math.exp(-real * 4));
+  if (pad.on) edge(real);
+  leanT = hand.on ? .55 : leanT - real; const hb = hand.b, hh = hb && leanT > 0 && !RM && !isMini(hb) && !hb.done && hb.heads.find(h => !h.ot || h.rt < .11 || h.q[0] && h.q[0].k === 'core'); lean += ((hh ? hh.ot && hh.q[0] && hh.q[0].k === 'core' ? .14 + .14 * hh.q[0].grip : .26 * ss(.45, 1, hh.tn) : 0) - lean) * (1 - Math.exp(-real * 4));
+  if (hand.on && hb && !RM) shake = Math.max(shake, 1.7 * clamp(hb.R / 60) * Math.max(...hb.heads.map(h => h.jit))); // you strain, and the view trembles with you
   const e = 1 - Math.exp(-real * 5.2); cam.x += (cam.tx - cam.x) * e; cam.y += (cam.ty - cam.y) * e; cam.z += (cam.tz * (1 + cam.kick + lean) - cam.z) * (1 - Math.exp(-real * 7));
   for (const b of B) if (b.ring !== undefined && b.ring < 1) b.ring += real * 1.5;
-  loop.show += ((tool === 'loop' && loop.on ? 1 : 0) - loop.show) * (1 - Math.exp(-real * 16)); pad.show += ((pad.on ? 1 : 0) - pad.show) * (1 - Math.exp(-real * 16)); tw.show += ((tw.on ? 1 : 0) - tw.show) * (1 - Math.exp(-real * 16)); tw.open += ((tw.h ? .12 : 1) - tw.open) * (1 - Math.exp(-real * 22));
+  loop.show += ((tool === 'loop' && loop.on ? 1 : 0) - loop.show) * (1 - Math.exp(-real * 16)); pad.show += ((pad.on ? 1 : 0) - pad.show) * (1 - Math.exp(-real * 16));
   filmT += real; checkT -= real; if (checkT < 0) { checkT = .4; drawGoals(); }
   if (sayT > 0 && (sayT -= real) <= 0) $('coach').classList.add('off');
 }
@@ -715,20 +720,20 @@ let filmT = 0, checkT = 0, sayT = 0;
 function edge(dt) { if (!lastPt) return; const m = 58, v = 260 / scale() * dt; let x = 0, y = 0; if (lastPt.x < m) x = -1; if (lastPt.x > vw - m) x = 1; if (lastPt.y < m + 50) y = -1; if (lastPt.y > vh - 150) y = 1; if (x || y) { const a = cam.tx, b = cam.ty; cam.tx += x * v; cam.ty += y * v; clampCam(); cam.x += cam.tx - a; cam.y += cam.ty - b; } }
 
 /* ------------------------------------------------------------------ drawing */
-const u4 = n => new Float32Array(n * 4), UB0 = u4(14), UB1 = u4(14), UB2 = u4(14), UH0 = u4(16), UH1 = u4(16), UH2 = u4(16), UH3 = u4(16), UF = u4(2), UD = u4(1);
+const u4 = n => new Float32Array(n * 4), UB0 = u4(16), UB1 = u4(16), UB2 = u4(16), UH0 = u4(18), UH1 = u4(18), UH2 = u4(18), UH3 = u4(18), UF = u4(2), UD = u4(1), UW = u4(2), MB = 16, MH = 18;
 let fw = null; // forward skin displacement, so everything on the skin rides with it
 function hands() {
   const b = hand.b; UF.fill(0); UD.fill(0); fw = null; if (!b || Math.abs(hand.s) < .003) { return [1, 0, 0, 1]; }
-  const s = hand.s, R = b.R, w = hand.w, cl = w * (1 - .33 * clamp(s, -.5, 1.3)), sg = Math.max(R * .74, 17) + w * .10, mx = b.x + hand.ox, my = b.y + hand.oy;
-  const D = clamp((w - cl) * .64, -sg * .4, sg * .8), dent = Math.max(0, s) * (5 + R * .14);
+  const s = hand.s, R = b.R, w = hand.w, cl = w * (1 - .38 * clamp(s, -.5, 1.3)), sg = Math.min(56, Math.max(R * .74, 17) + w * .10), mx = b.x + hand.ox, my = b.y + hand.oy;
+  const D = clamp((w - cl) * .66, -sg * .4, sg * .84), dent = Math.max(0, s) * (8 + Math.min(R, 62) * .19);
   for (let i = 0; i < 2; i++) { const g = i ? -1 : 1; UF.set([mx + hand.ax * cl * g, my + hand.ay * cl * g, dent, sg], i * 4); UD.set([-hand.ax * D * g, -hand.ay * D * g], i * 2); }
-  fw = { f: UF, d: UD }; return [hand.ax, hand.ay, clamp(Math.max(0, s) - .12) * 1.05 * (isPore(b) ? .55 : 1), cl];
+  fw = { f: UF, d: UD }; return [hand.ax, hand.ay, clamp(Math.max(0, s) - .12) * 1.18 * (isMini(b) ? .7 : 1), cl];
 }
 function D(x, y) { if (!fw) return [0, 0]; let a = 0, b = 0; for (let i = 0; i < 2; i++) { const ex = x - UF[i * 4], ey = y - UF[i * 4 + 1], g = Math.exp(-(ex * ex + ey * ey) / (2 * UF[i * 4 + 3] ** 2)); a += UD[i * 2] * g; b += UD[i * 2 + 1] * g; } return [a, b]; }
 function mapFwd(x, y) { if (!fw) return [x, y]; let d = D(x, y); for (let i = 0; i < 3; i++) d = D(x + d[0], y + d[1]); return [x + d[0], y + d[1]]; }
 function build(sx, sy) {
   bP.n = bW.n = 0; const hx = vw / scale() / 2 + 40, hy = vh / scale() / 2 + 40, vis = (x, y) => Math.abs(x - cam.x) < hx && Math.abs(y - cam.y) < hy;
-  const put = (x, y, r, h, asp, ang, tn, wet, sd, lump, soft = 0) => bP.add(x, y, r, Math.min(h, 13), asp, ang, tn, wet, sd, lump, soft, 0);
+  const put = (x, y, r, h, asp, ang, tn, wet, sd, lump, soft = 0) => bP.add(x, y, r, Math.min(h, 16), asp, ang, tn, wet, sd, lump, soft, 0);
   for (const s of strands) for (let i = 0; i < s.n.length; i++) { const o = s.n[i]; if (!vis(o.x, o.y)) continue; const p = mapFwd(o.x, o.y), t = Math.min(1, .72 + i * .10, s.on ? 1 : .62 + (s.n.length - 1 - i) * .12); put(p[0], p[1], o.r * t, o.r * t, 1, 0, o.tone, o.wet, o.seed, .30); }
   for (const o of body) { if (!vis(o.x, o.y)) continue; const p = o.air ? [o.x, o.y] : mapFwd(o.x, o.y), k = 1 + o.z * .010; const sf = o.cream ? 1 - clamp(o.puddle || 0) : 0; put(p[0], p[1] - o.z * .32, o.r * k * (1 + .42 * sf), o.r * k * o.flat * (1 + .35 * sf), o.asp, o.ang, o.tone, o.wet, o.seed, o.lump, sf); if (o.z > .5) bW.add(p[0] + o.z * .50, p[1] + o.z * .58, o.r * 1.5 + o.z * .06, 0, o.asp, o.ang, 0, 0, 0, 0, 0, clamp(1.2 - o.z * .008, .3, 1)); }
   for (const k of links) { const a = mapFwd(k.a.x, k.a.y), pb = k.pore ? poreOf(k.pore.b, k.pore.h) : k.b, b = mapFwd(pb.x, pb.y); if (!vis(a[0], a[1])) continue; const za = (k.a.z || 0) * .32, zb = (pb.z || 0) * .32, l = hyp(a[0] - b[0], a[1] - b[1]), st = clamp(k.len / Math.max(l, k.len), .22, 1), n = Math.min(40, Math.ceil(l / 1.1)); for (let i = 1; i < n; i++) { const t = i / n, m = 4 * t * (1 - t), r = (k.goo ? Math.min(k.a.r, k.b.r) * 1.15 : k.r) * lerp(1, st, .35 + .65 * m), fl = k.goo ? (k.a.flat + k.b.flat) / 2 : 1; put(lerp(a[0], b[0], t), lerp(a[1] - za, b[1] - zb, t) + m * 1.2, r, r * fl, 1, 0, k.tone, k.wet, i * .17, .15, k.goo ? 1 : 0); } }
@@ -752,22 +757,37 @@ function draw() {
   const ax = hands(); build(); drawFilm(); const s = scale(), jx = shake > .05 ? Math.sin(T * 210) * shake / s : 0, jy = shake > .05 ? Math.sin(T * 173 + 1) * shake / s : 0, X = cam.x + jx, Y = cam.y + jy, uv = [X, Y, 2 * s / vw, -2 * s / vh];
   for (const [t, b, p] of [[tP, bP, PP], [tW, bW, PW]]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, t.w, t.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); b.draw(p, uv); }
   gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height);
-  let n = 0, m = 0; const hx = vw / s / 2, hy = vh / s / 2;
-  const L = B.filter(b => Math.abs(b.x - X) < hx + b.R * 3 && Math.abs(b.y - Y) < hy + b.R * 3).sort((a, b) => (hand.b === b) - (hand.b === a));
-  for (const b of L) {
-    if (n >= 14) break; const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, hh = b.H * lerp(1, b.done ? lerp(.20, -.40, b.hol) : .34, dr) * b.hk * (1 + .55 * act * (1 - dr) + .42 * b.tight);
-    UB0.set([b.px, b.py, b.R * (1 + .05 * b.tight), hh], n * 4); UB1.set([b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .16 + (b.sore || 0) * .5, b.tight * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], n * 4); UB2.set([Math.cos(b.ang), Math.sin(b.ang), b.asp, 0], n * 4); n++;
-    for (const h of b.heads) { if (m >= 16) break; const j = h.jit * 1.1; UH0.set([b.px + h.x + Math.sin(T * 199) * j, b.py + h.y + Math.sin(T * 163) * j, tears(b) && h.ot ? RH(h) * lerp(1, .72, b.cal) : h.r * (h.ot ? lerp(.84, .55, b.cal) : 1 + .42 * h.tn), h.white], m * 4); UH1.set([h.open * lerp(1, .42, b.cal) * (h.q.length ? .8 : 1), h.black, h.ot ? (tears(b) ? lerp(6.2, .5, Math.min(1, h.sag * 1.25)) + (h.q.length && h.q[0].k === 'core' && !h.q[0].go ? 6.5 * h.q[0].e : 0) : 0) : (h.black ? .7 : 1.6 + (3.9 + 1.7 * built(h)) * h.tn) * (1 - h.depth * .8), h.ot ? (h.q.length ? 1 : 0) : h.tn], m * 4);
-      const k = clamp(b.cal * 3); UH2.set([h.ta, h.ot ? h.tl * lerp(1, .50, k) : 0, h.ot ? h.tw * lerp(1, .20, k) : 0, h.weak && !h.depth ? h.ot ? .5 * (1 - h.sag) : ss(.5, .97, h.tn) : 0], m * 4); UH3.set([h.wx, h.wy, h.ot && tears(b) ? clamp(h.tl * 1.1) * lerp(1, .55, h.sag) * lerp(1, .16, k) : 0, h.sd], m * 4); m++; }
+  const hx = vw / s / 2, hy = vh / s / 2, seen = [];
+  for (const b of hand.b ? [hand.b, ...B.filter(b => b !== hand.b)] : B) {
+    if (Math.abs(b.x - X) > hx + b.R * 3.7 || Math.abs(b.y - Y) > hy + b.R * 3.7) continue;
+    const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, throb = b.base && !b.done && !RM ? 1 + .035 * (1 - dr) * Math.pow(Math.max(0, Math.sin(T * 5.2 + b.seed * 20)), 3) : 1;
+    const hh = b.H * lerp(1, b.done ? lerp(.20, -.40, b.hol) : .34, dr) * b.hk * throb * (1 + (.70 * act * (1 - dr) + .46 * b.tight) * Math.min(1, 19 / b.H)), k = clamp(b.cal * 3);
+    seen.push({ x: b.x, y: b.y, reach: b.R * 3.6 + 12, b0: [b.px, b.py, b.R * (1 + .06 * b.tight), hh], b1: [b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .20 + (b.sore || 0) * .5, b.tight * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], b2: [Math.cos(b.ang), Math.sin(b.ang), b.asp, 0],
+      heads: b.heads.map(h => { const j = h.jit * 1.3, q = h.q[0]; return [
+        [b.px + h.x + Math.sin(T * 199) * j, b.py + h.y + Math.sin(T * 163) * j, h.ot ? RH(h) * lerp(1, .72, b.cal) : h.r * (1 + .42 * h.tn), h.white],
+        [h.open * lerp(1, .42, b.cal) * (h.q.length ? .8 : 1), 0, h.ot ? lerp(6.2, .5, Math.min(1, h.sag * 1.25)) + (q && q.k === 'core' && !q.go ? 6.5 * q.e : 0) : (1.6 + (3.9 + 1.7 * built(h)) * h.tn) * (1 - h.depth * .8) * (1 + .5 * clamp((h.r - 8) / 8)), h.ot ? (h.q.length ? 1 : 0) : h.tn],
+        [h.ta, h.ot ? h.tl * lerp(1, .50, k) : 0, h.ot ? h.tw * lerp(1, .20, k) : 0, h.weak && !h.depth ? h.ot ? .5 * (1 - h.sag) : ss(.5, .97, h.tn) : 0],
+        [h.wx, h.wy, h.ot ? clamp(h.tl * 1.1) * lerp(1, .55, h.sag) * lerp(1, .16, k) : 0, h.sd]]; }) });
   }
   const u = PM.u; gl.useProgram(PM.p); [tDet, tBase, tP, tW, tFilm].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.t); }); gl.activeTexture(gl.TEXTURE0);
   ['tDet', 'tBase', 'tP', 'tW', 'tFilm'].forEach((k, i) => gl.uniform1i(u[k], i));
   gl.uniform2f(u.uRes, cv.width, cv.height); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uCam, X, Y); gl.uniform2f(u.uWorld, W, H); gl.uniform2f(u.uTone, tone[0], tone[1]); gl.uniform1f(u.uSc, s); gl.uniform1f(u.uT, T % 10);
-  gl.uniform1i(u.uN, n); gl.uniform1i(u.uHn, m); gl.uniform4fv(u.uB0, UB0); gl.uniform4fv(u.uB1, UB1); gl.uniform4fv(u.uB2, UB2); gl.uniform4fv(u.uH0, UH0); gl.uniform4fv(u.uH1, UH1); gl.uniform4fv(u.uH2, UH2); gl.uniform4fv(u.uH3, UH3); gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD);
-  gl.uniform4f(u.uAx, ...ax); gl.uniform4f(u.uFc, hand.b ? hand.b.x + hand.ox * .5 : 0, hand.b ? hand.b.y + hand.oy * .5 : 0, hand.b ? Math.max(hand.b.R, 17) : 0, 0);
+  UW.fill(0); if (!RM) waves.forEach((q, i) => UW.set([q.x, q.y, q.r, q.a * Math.pow(1 - q.r / q.far, 1.2)], i * 4)); gl.uniform4fv(u.uWv, UW);
+  gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD);
+  gl.uniform4f(u.uAx, ...ax); gl.uniform4f(u.uFc, hand.b ? hand.b.x + hand.ox * .5 : 0, hand.b ? hand.b.y + hand.oy * .5 : 0, hand.b ? Math.max(hand.b.R, 17) : 0, hand.b ? hand.b.seed : 0);
   gl.uniform4f(u.uRing, loop.x, loop.y, 8.5, loop.p * (tool === 'loop' ? 1 : 0));
-  const h = tw.h && !tw.h.out ? tw.h : hairs.find(q => q.tent > .3); if (h) { const k = h.tent * .34, d = hyp(h.x - h.rx, h.y - h.ry) || 1; gl.uniform4f(u.uTent, h.out ? h.rx : h.x, h.out ? h.ry : h.y, h.tent * .42, 0); gl.uniform2f(u.uTentD, h.out ? 0 : (h.x - h.rx) / d * k * .9, h.out ? 0 : (h.y - h.ry) / d * k * .9); } else { gl.uniform4f(u.uTent, -999, -999, 0, 0); gl.uniform2f(u.uTentD, 0, 0); }
-  gl.drawArrays(gl.TRIANGLES, 0, 3); drawGlass(); overlay(X, Y, s);
+  // split the screen only where it is crowded, so each pixel looks at a handful of spots
+  const slip = 6 + Math.max(hyp(UD[0], UD[1]), hyp(UD[2], UD[3])), kx = 2 * hx / cv.width, ky = 2 * hy / cv.height; gl.enable(gl.SCISSOR_TEST);
+  const tile = (x0, y0, x1, y1, from) => {
+    const l = X - hx + x0 * kx, q = X - hx + x1 * kx, t = Y + hy - y1 * ky, e = Y + hy - y0 * ky, L = from.filter(o => hyp(o.x - clamp(o.x, l, q), o.y - clamp(o.y, t, e)) < o.reach + slip); let n = 0, m = 0; for (const o of L) m += o.heads.length;
+    const w = x1 - x0, h = y1 - y0, size = Math.max(w, h) / rs, much = L.length > MB || m > MH; if (size > (much ? 26 : 150) && (much || L.length > 5)) { if (w > h) { const c = (x0 + x1) >> 1; tile(x0, y0, c, y1, L); tile(c, y0, x1, y1, L); } else { const c = (y0 + y1) >> 1; tile(x0, y0, x1, c, L); tile(x0, c, x1, y1, L); } return; }
+    if (much) draw.full = (draw.full || 0) + 1; m = 0; draw.tiles++;
+    for (const o of L) { if (n >= MB || m + o.heads.length > MH) break; UB0.set(o.b0, n * 4); UB1.set(o.b1, n * 4); UB2.set(o.b2, n * 4); n++; for (const a of o.heads) { UH0.set(a[0], m * 4); UH1.set(a[1], m * 4); UH2.set(a[2], m * 4); UH3.set(a[3], m * 4); m++; } }
+    gl.uniform1i(u.uN, n); gl.uniform1i(u.uHn, m); if (n) for (const [k, a] of [['uB0', UB0], ['uB1', UB1], ['uB2', UB2]]) gl.uniform4fv(u[k], a.subarray(0, n * 4)); if (m) for (const [k, a] of [['uH0', UH0], ['uH1', UH1], ['uH2', UH2], ['uH3', UH3]]) gl.uniform4fv(u[k], a.subarray(0, m * 4));
+    gl.scissor(x0, y0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  draw.tiles = 0; tile(0, 0, cv.width, cv.height, seen);
+  gl.disable(gl.SCISSOR_TEST); drawGlass(); overlay(X, Y, s);
 }
 function drawGlass() { // the paste target is free again by now
   if (!glass.length && !shots.length && gleam < .02) return; buildGlass();
@@ -780,44 +800,23 @@ function drawGlass() { // the paste target is free again by now
   }
   gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
 }
-function ribbon(P, w0, w1, col) { // tapered smooth stroke
-  cx.fillStyle = col; cx.beginPath(); const n = P.length, L = [], R = []; for (let i = 0; i < n; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = hyp(dx, dy) || 1, w = lerp(w0, w1, Math.pow(i / (n - 1), 1.6)) / 2; L.push([P[i][0] - dy / l * w, P[i][1] + dx / l * w]); R.push([P[i][0] + dy / l * w, P[i][1] - dx / l * w]); }
-  cx.moveTo(...L[0]); for (let i = 1; i < n; i++) cx.lineTo(...L[i]); for (let i = n - 1; i >= 0; i--) cx.lineTo(...R[i]); cx.closePath(); cx.fill();
-}
-function hairPath(h) {
-  const P = [], n = 22;
-  if (h.held && !h.out) { // smooth bow between root and tweezers, free tip beyond
-    const Lg = h.L * h.g, dx = tw.x - h.x, dy = tw.y - h.y, d = hyp(dx, dy), sl = Math.max(0, Lg * Lg - d * d), k = Math.sqrt(sl) * .62, u = d || 1, sgn = (Math.cos(h.a) * dy - Math.sin(h.a) * dx) > 0 ? -1 : 1, nx = -dy / u * sgn, ny = dx / u * sgn;
-    const c1 = [h.x + Math.cos(h.a) * Lg * .34 + nx * k * .5, h.y + Math.sin(h.a) * Lg * .34 + ny * k * .5], c2 = [tw.x - dx * .22 + nx * k, tw.y - dy * .22 + ny * k];
-    for (let i = 0; i <= n; i++) { const t = i / n, m = 1 - t; P.push([m * m * m * h.x + 3 * m * m * t * c1[0] + 3 * m * t * t * c2[0] + t * t * t * tw.x, m * m * m * h.y + 3 * m * m * t * c1[1] + 3 * m * t * t * c2[1] + t * t * t * tw.y]); }
-    const e = P[n], f = P[n - 1]; let a = Math.atan2(e[1] - f[1], e[0] - f[0]); let x = e[0], y = e[1]; const r = h.L - Lg; for (let i = 1; i <= 7; i++) { a += h.c * .10; x += Math.cos(a) * r / 7; y += Math.sin(a) * r / 7; P.push([x, y]); } return P;
-  }
-  for (let i = 0; i <= n; i++) P.push(hairAt(h, i / n)); return P;
-}
 function overlay(X, Y, s) {
   cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, vw, vh); cx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (vw / 2 - X * s), dpr * (vh / 2 - Y * s)); cx.lineCap = 'round'; cx.lineJoin = 'round';
-  for (const h of hairs) {
-    if (h.carry && tw.h === h) { h.x = tw.x - Math.cos(h.oa) * h.L * h.g; h.y = tw.y - Math.sin(h.oa) * h.L * h.g; }
-    let P = hairPath(h); if (!h.out && fw) P = P.map(p => mapFwd(p[0], p[1])); const lift = h.out ? (h.carry ? 14 : 2) : 1;
-    for (const [o, w] of [[.10, 2.6], [.15, 1.2]]) ribbon(P.map((p, i) => [p[0] + lift * .5 + i * (h.out ? 0 : .30), p[1] + lift * .6 + i * (h.out ? 0 : .36)]), h.w * w, .6 * w, `rgba(70,22,12,${o})`);
-    ribbon(P, h.w, .35, tone[0] > 1 ? '#17100d' : '#2c1b13'); ribbon(P.map(p => [p[0] - .25, p[1] - .28]), h.w * .30, .1, 'rgba(255,225,195,.34)');
-    if (h.out) { const a = P[0], b = P[1], t = Math.atan2(a[1] - b[1], a[0] - b[0]), Q = []; for (let i = 0; i <= 8; i++) Q.push([a[0] + Math.cos(t) * h.root * i / 8, a[1] + Math.sin(t) * h.root * i / 8]); ribbon(Q, h.w * 1.15, h.w * 1.5, 'rgba(246,236,216,.92)'); const e = Q[8]; cx.fillStyle = '#f7eedb'; cx.beginPath(); cx.ellipse(e[0], e[1], 2.6, 1.7, t, 0, TAU); cx.fill(); cx.fillStyle = 'rgba(70,40,28,.55)'; cx.beginPath(); cx.arc(e[0] + Math.cos(t) * .6, e[1] + Math.sin(t) * .6, .7, 0, TAU); cx.fill(); }
-  }
   // where the fingertips bear down
   const b = hand.b; if (guides && b && hand.on && hand.s > .05) { const q = technique(b).q, c = q > .72 ? '255,255,255' : '255,236,190'; for (let i = 0; i < 2; i++) { const g = i ? -1 : 1, r = UF[3] * .74, a = Math.atan2(-hand.ay * g, -hand.ax * g); cx.strokeStyle = `rgba(${c},${(.20 + .45 * q) * clamp(hand.s * 1.5)})`; cx.lineWidth = (1.4 + 1.6 * q) / s; cx.beginPath(); cx.arc(UF[i * 4], UF[i * 4 + 1], r, a - .75, a + .75); cx.stroke(); } }
   for (const o of B) if (o.ring !== undefined && o.ring < 1) { const t = o.ring; cx.strokeStyle = `rgba(255,255,255,${.55 * (1 - t) * (1 - t)})`; cx.lineWidth = 3.2 * (1 - t) + .3; cx.beginPath(); cx.arc(o.x, o.y, o.R * (1 + 1.5 * (1 - Math.pow(1 - t, 3))), 0, TAU); cx.stroke(); }
   if (loop.show > .01) { cx.globalAlpha = loop.show; const ln = 210, a = loop.a, dx = Math.cos(a), dy = Math.sin(a), r = 9.5, lift = 5 * (1 - loop.p) + 1.5; const P = (ox, oy, w, c) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.ellipse(loop.x + ox, loop.y + oy, r, r * .94, a, 0, TAU); cx.stroke(); cx.beginPath(); cx.moveTo(loop.x + dx * r + ox, loop.y + dy * r + oy); cx.lineTo(loop.x + dx * ln + ox * 5, loop.y + dy * ln + oy * 5); cx.stroke(); }; P(lift * .8, lift, 4.6, 'rgba(60,16,8,.10)'); P(lift * .8, lift, 2.8, 'rgba(60,16,8,.18)'); P(0, 0, 3.2, '#4d585e'); P(-.2, -.2, 2.3, '#94a2a9'); P(-.55, -.6, .9, '#f4f9fb'); cx.lineWidth = 7; cx.strokeStyle = '#6d7b82'; cx.beginPath(); cx.moveTo(loop.x + dx * 74, loop.y + dy * 74); cx.lineTo(loop.x + dx * ln, loop.y + dy * ln); cx.stroke(); cx.lineWidth = 2; cx.strokeStyle = 'rgba(255,255,255,.7)'; cx.beginPath(); cx.moveTo(loop.x + dx * 76 - 1.6, loop.y + dy * 76 - 1.6); cx.lineTo(loop.x + dx * ln - 1.6, loop.y + dy * ln - 1.6); cx.stroke(); cx.globalAlpha = 1; }
-  if (tw.show > .01) { cx.globalAlpha = tw.show; const a = tw.a, L = 230, arm = (sd, ox, oy, al) => { cx.save(); cx.translate(tw.x + ox, tw.y + oy); cx.rotate(a + sd * tw.open * .052); const o = sd * tw.open * 2.2; const sh = (w, c, k = 0) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.moveTo(1, o + k * .3); cx.bezierCurveTo(34, o + sd * 1.5 + k, 90, o + sd * 13 + k, L, sd * 3 + k); cx.stroke(); }; if (al) { sh(6, 'rgba(60,16,8,.09)'); sh(3.6, 'rgba(60,16,8,.15)'); } else { sh(5.2, '#465158'); sh(4, sd > 0 ? '#8b99a1' : '#a9b6bc'); sh(1.1, '#f3f8fa', -1.1); } cx.restore(); }; for (const d of [-1, 1]) arm(d, 6, 8, 1); for (const d of [-1, 1]) arm(d, 0, 0, 0); cx.globalAlpha = 1; }
   if (pad.show > .01) { const R = pad.R * 1.10; cx.globalAlpha = pad.show; for (const [k, o] of [[1.10, .07], [1.05, .10], [1, .12]]) { cx.fillStyle = `rgba(60,16,8,${o})`; cx.beginPath(); cx.arc(pad.x + 3.2, pad.y + 4.4, pad.R * k, 0, TAU); cx.fill(); } cx.save(); cx.translate(pad.x, pad.y); cx.rotate(pad.a); cx.drawImage(pad.c, -R, -R, R * 2, R * 2); cx.globalCompositeOperation = 'multiply'; cx.drawImage(pad.st, -R, -R, R * 2, R * 2); cx.restore(); cx.globalAlpha = 1; }
 }
 
 /* ------------------------------------------------------------------ input */
 const pts = new Map(), pan = { on: false, x: 0, y: 0, t: 0 }; let lastPt = null, guides = store.get('guides', true);
-const nearSpot = (p, k = 3.0) => { let r = null, bd = 1e9; for (const b of B) { const d = hyp(b.x - p.x, b.y - p.y), lim = isPore(b) ? 24 : b.R * k, w = d / lim * (b.done ? 1.7 : 1); if (d < lim && w < bd) { bd = w; r = b; } } return r; };
+// the spot you mean: the one whose edge is closest for its size, and the one already in hand if it is still full
+const nearSpot = (p, k = 3) => { let r = null, bd = 1e9; for (const b of B) { const d = hyp(b.x - p.x, b.y - p.y), lim = isMini(b) ? 34 : b.R * (b.done ? Math.min(k, 1.5) : k), hold = hand.b === b && !b.done && T - (hand.gT || 0) < 2.5, w = Math.max(d / 200, (d - b.R * .85) / (b.R + 20)) * (hold ? .5 : 1) + (b.done ? .6 : 0); if (d < lim && w < bd) { bd = w; r = b; } } return r; };
 function aim(b, p) {
   // pressing again at the same place on the glass keeps the grip, though the camera has leaned in since
   const s = scale(), gx = (p.x - cam.x) * s, gy = (p.y - cam.y) * s, same = hand.b === b && hand.w && T - hand.gT < 2 && hyp(gx - hand.gx, gy - hand.gy) < 16; hand.gT = T; if (same) return; hand.gx = gx; hand.gy = gy;
-  const dx = p.x - b.x, dy = p.y - b.y, d = hyp(dx, dy); if (d > b.R * .45) { hand.ax = dx / d; hand.ay = dy / d; hand.w = clamp(d, Math.max(17, b.R * 1.15), b.R * 3.1); } else { if (hand.b !== b) { hand.ax = -Math.sin(b.ang + .5); hand.ay = Math.cos(b.ang + .5); } hand.w = Math.max(24, b.R * 1.75); } if (isPore(b)) hand.w = clamp(hand.w, 18, 26); hand.off = 0; hand.ox = hand.oy = 0; }
+  const dx = p.x - b.x, dy = p.y - b.y, d = hyp(dx, dy); if (d > b.R * .45) { hand.ax = dx / d; hand.ay = dy / d; hand.w = clamp(d, Math.max(17, b.R * 1.15), b.R * 3.1); } else { if (hand.b !== b) { hand.ax = -Math.sin(b.ang + .5); hand.ay = Math.cos(b.ang + .5); } hand.w = Math.max(24, b.R * 1.75); } if (isMini(b)) hand.w = clamp(hand.w, 23, 32); hand.off = 0; hand.ox = hand.oy = 0; }
 function startPan(x, y) { pan.on = true; pan.x = x; pan.y = y; pan.t = performance.now(); cam.vx = cam.vy = 0; cam.tx = cam.x; cam.ty = cam.y; cam.tz = 1; }
 function movePan(x, y) { const s = scale(), dx = (pan.x - x) / s, dy = (pan.y - y) / s, t = performance.now(), dt = Math.max(8, t - pan.t) / 1000; cam.tx += dx; cam.ty += dy; clampCam(); cam.vx = lerp(cam.vx, dx / dt, .35); cam.vy = lerp(cam.vy, dy / dt, .35); pan.x = x; pan.y = y; pan.t = t; }
 const mid = () => { const a = [...pts.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: hyp(a[0].x - a[1].x, a[0].y - a[1].y), a }; };
@@ -833,16 +832,13 @@ hit.addEventListener('pointerdown', e => {
   if (pts.size === 2) {
     const m = mid(), c = toWorld(m.x, m.y);
     if (tool === 'fingers') { const b = hand.on ? hand.b : nearSpot(c, 1.6); if (b && hyp(b.x - c.x, b.y - c.y) < Math.max(30, b.R * 2)) { if (!hand.on) press(b, 'pinch'); hand.mode = 'pinch'; hand.push = 0; pinch(true); pan.on = false; return; } }
-    release(); loop.on = pad.on = tw.on = false; letGo(); startPan(m.x, m.y); pan.two = true; return;
+    release(); loop.on = pad.on = false; startPan(m.x, m.y); pan.two = true; return;
   }
   if (pts.size > 2) return; pan.two = false;
   if (tool === 'fingers') {
     const b = nearSpot(p); if (b) { aim(b, p); hand.push = 0; press(b, 'hold'); return; }
-    if (hairs.some(h => !h.out && hyp(h.x - p.x, h.y - p.y) < 40)) say('Hairs need the tweezers.');
   } else if (tool === 'loop') {
-    const y = p.y - (touch ? 58 / scale() : 0); if (nearSpot({ x: p.x, y }, 1.8) || nearSpot(p, 1.8) || B.some(b => isPore(b) && hyp(b.x - p.x, b.y - y) < 75)) { loop.on = true; loop.x = p.x; loop.y = y; loop.a = .95; loop.lift = touch ? 58 : 0; sfx.steel(); return; }
-  } else if (tool === 'tweezers') {
-    const o = touch ? 34 / scale() : 0; if (hairs.some(h => !h.out && hyp(h.x + Math.cos(h.a) * 25 - p.x, h.y + Math.sin(h.a) * 25 - p.y + o) < 85)) { tw.on = true; tw.lift = o; tw.x = p.x; tw.y = p.y - o; tw.a = 1.0; grab(tw.x, tw.y); return; }
+    const y = p.y - (touch ? 58 / scale() : 0); if (nearSpot({ x: p.x, y }, 1.8) || nearSpot(p, 1.8) || B.some(b => isMini(b) && hyp(b.x - p.x, b.y - y) < 75)) { loop.on = true; loop.x = p.x; loop.y = y; loop.a = .95; loop.lift = touch ? 58 : 0; sfx.steel(); return; }
   } else { pad.on = true; pad.lift = touch ? 26 / scale() : 0; pad.x = pad.lx = p.x; pad.y = pad.ly = p.y - pad.lift; pad.a = rr(-.4, .4); return; }
   startPan(e.clientX, e.clientY);
 });
@@ -852,59 +848,61 @@ hit.addEventListener('pointermove', e => {
   q.x = e.clientX; q.y = e.clientY; lastPt = q; const p = toWorld(e.clientX, e.clientY);
   if (pts.size >= 2) { if (hand.on && hand.mode === 'pinch') pinch(); else if (pan.on) { const m = mid(); movePan(m.x, m.y); } return; }
   if (pan.on) return movePan(e.clientX, e.clientY);
+  if (hand.on && hand.mode === 'hold' && !hand.kept) { // a quick swipe that is not a push towards the spot moves the skin instead
+    const b = hand.b, c = toWorld(q.x0, q.y0), mx = q.x - q.x0, my = q.y - q.y0, mv = hyp(mx, my), ix = b.x - c.x, iy = b.y - c.y, il = hyp(ix, iy), into = il > b.R * .6 ? (mx * ix + my * iy) / (mv * il || 1) : -1;
+    if (hand.t > .30) hand.kept = 1; else if (mv > 26 && into < .6 || mv > 80) { release(); b.sq--; b.taps = 0; hand.combo = 0; startPan(e.clientX, e.clientY); return; }
+  }
   if (hand.on && hand.mode === 'hold') { // drag round to turn, push in to press harder
     const b = hand.b, bx = (b.x - cam.x) * scale() + vw / 2, by = (b.y - cam.y) * scale() + vh / 2, dx = q.x - bx, dy = q.y - by, d = hyp(dx, dy), mv = hyp(q.x - q.x0, q.y - q.y0); if (mv > (e.pointerType === 'touch' ? 4 : 9) && d > 22) { const a = Math.atan2(hand.ay, hand.ax); let t = Math.atan2(dy, dx) - a; t = Math.atan2(Math.sin(t), Math.cos(t)); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; const n = a + t * .25; hand.ax = Math.cos(n); hand.ay = Math.sin(n); hand.push = clamp((hyp(q.x0 - bx, q.y0 - by) - d) / 90, -.35, .25); }
   }
   if (loop.on) { loop.x = p.x; loop.y = p.y - loop.lift / scale(); }
-  if (tw.on) { tw.x = p.x; tw.y = p.y - tw.lift; if (tw.h) { const h = tw.h, a = Math.atan2(tw.y - h.ry, tw.x - h.rx); tw.a += Math.atan2(Math.sin(a * .35 + .65 - tw.a), Math.cos(a * .35 + .65 - tw.a)) * .08; if (h.out) { h.oa += .0; } } else grab(tw.x, tw.y); }
   if (pad.on) wipe(p.x, p.y - pad.lift);
 });
 function up(e) {
   if (!pts.delete(e.pointerId)) return; sfx.start();
   if (pts.size === 1 && (pan.on || hand.mode === 'pinch' && hand.on)) { release(); if (pan.on) { const q = [...pts.values()][0]; pan.x = q.x; pan.y = q.y; } return; }
-  if (pts.size) return; release(); pan.on = false; if (performance.now() - pan.t > 90) cam.vx = cam.vy = 0; loop.on = false; pad.on = false; if (tw.on) { tw.on = false; letGo(); } lastPt = null;
+  if (pts.size) return; release(); pan.on = false; if (performance.now() - pan.t > 90) cam.vx = cam.vy = 0; loop.on = false; pad.on = false; lastPt = null;
 }
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hit.addEventListener(n, up);
 for (const n of IOS ? ['gesturestart'] : ['touchstart', 'touchmove', 'gesturestart']) hit.addEventListener(n, e => e.preventDefault(), { passive: false });
 hit.addEventListener('contextmenu', e => e.preventDefault());
 hit.addEventListener('wheel', e => { e.preventDefault(); if (hand.on) return; cam.tz = 1; cam.tx += (e.shiftKey ? e.deltaY : e.deltaX) / scale(); cam.ty += (e.shiftKey ? 0 : e.deltaY) / scale(); clampCam(); }, { passive: false });
-addEventListener('blur', () => { pts.clear(); release(); pan.on = loop.on = pad.on = tw.on = false; letGo(); });
-addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || !$('how').hidden || !$('end').hidden) { if (e.key === 'Escape' && !$('how').hidden) toggleHow(false); return; } const k = { 1: 'fingers', 2: 'loop', 3: 'tweezers', 4: 'pad' }[e.key]; if (k) setTool(k, true); const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { cam.tz = 1; cam.tx += d[0] * 90; cam.ty += d[1] * 90; clampCam(); } });
+addEventListener('blur', () => { pts.clear(); release(); pan.on = loop.on = pad.on = false; });
+addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || !$('how').hidden || !$('end').hidden) { if (e.key === 'Escape' && !$('how').hidden) toggleHow(false); return; } const k = { 1: 'fingers', 2: 'loop', 3: 'pad' }[e.key]; if (k) setTool(k, true); const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { cam.tz = 1; cam.tx += d[0] * 90; cam.ty += d[1] * 90; clampCam(); } });
 
 /* ------------------------------------------------------------------ interface */
 const say = m => { if (!m) return; const c = $('coach'); c.textContent = m; c.classList.remove('off'); sayT = 1.9 + m.length * .035; };
-const tools = ['fingers', 'loop', 'tweezers', 'pad'];
+const tools = ['fingers', 'loop', 'pad'];
 function setTool(t, user) {
   if (user && t === 'pad' && tool === 'pad' && pad.load > .05) { pad.fresh(); stat.pads++; say('Fresh pad.'); sfx.tick(1.3); }
-  release(); letGo(); loop.on = pad.on = tw.on = false; tool = t; for (const k of tools) $('t-' + k).setAttribute('aria-pressed', k === t); if (user) sfx.tick();
+  release(); loop.on = pad.on = false; tool = t; for (const k of tools) $('t-' + k).setAttribute('aria-pressed', k === t); if (user) sfx.tick();
 }
 for (const k of tools) $('t-' + k).addEventListener('click', () => { sfx.start(); setTool(k, true); });
-const ICON = { spots: '<circle cx="9" cy="9" r="7.500" fill="#d8493c"/><circle cx="9" cy="8.500" r="2.900" fill="#ffeeb0"/>', pores: '<circle cx="9" cy="9" r="7.500" fill="#e9b79b"/><circle cx="9" cy="9" r="3.400" fill="#2a1a12"/>', hairs: '<path d="M3 16C5 9 9 4 16 2" fill="none" stroke="#2a1a12" stroke-width="2.200" stroke-linecap="round"/><circle cx="3.400" cy="15" r="2.200" fill="#e6c9a4"/>', clean: '<circle cx="9" cy="9" r="7.300" fill="#fff" stroke="#8ea2a9" stroke-width="1.600"/><path d="M5.500 10.500c2-3 5 1.500 7-2.500" fill="none" stroke="#dcb74e" stroke-width="2.200" stroke-linecap="round"/>' };
-const LABEL = { spots: 'Spots', pores: 'Blackheads', hairs: 'Hairs', clean: 'Wipe up' };
-let shown = {}, totals = {};
+const ICON = { spots: '<circle cx="9" cy="9" r="5.200" fill="#d8493c"/><circle cx="9" cy="8.700" r="2.200" fill="#ffeeb0"/>', big: '<circle cx="9" cy="9" r="8.600" fill="#b8322c"/><circle cx="6.300" cy="7" r="2.100" fill="#ffeeb0"/><circle cx="11.900" cy="7.200" r="2.300" fill="#ffeeb0"/><circle cx="8.900" cy="12" r="2.700" fill="#ffeeb0"/>', clean: '<circle cx="9" cy="9" r="7.300" fill="#fff" stroke="#8ea2a9" stroke-width="1.600"/><path d="M5.500 10.500c2-3 5 1.500 7-2.500" fill="none" stroke="#dcb74e" stroke-width="2.200" stroke-linecap="round"/>' };
+const LABEL = { spots: 'Pimples', big: 'Big ones', clean: 'Wipe up' };
+let shown = {};
 function goals() {
-  const S = B.filter(b => !isPore(b)), P = B.filter(isPore), left = debris() + messy() + onGlass() + shots.length;
-  return { spots: [S.filter(b => b.done).length, S.length], pores: [P.filter(b => b.done).length, P.length], hairs: [stat.hairs, totals.hairs], clean: [left < 3 ? 1 : 0, 1, left] };
+  const S = B.filter(b => !b.big), P = B.filter(b => b.big), left = debris() + messy() + onGlass() + shots.length;
+  stat.peak = Math.max(stat.peak || 0, left);
+  return { spots: [S.filter(b => b.done).length, S.length], big: [P.filter(b => b.done).length, P.length], clean: [left < Math.max(6, stat.peak * .05) ? 1 : 0, 1, left] };
 }
 function drawGoals(fresh) {
-  if (fresh) { totals.hairs = hairs.length; shown = {}; $('goals').innerHTML = Object.keys(LABEL).map(k => `<button id="g-${k}"><svg viewBox="0 0 18 18" aria-hidden="true">${ICON[k]}</svg><span></span></button>`).join(''); for (const k in LABEL) $('g-' + k).addEventListener('click', () => jump(k)); }
-  const g = goals(), extracted = ['spots', 'pores', 'hairs'].every(k => g[k][0] >= g[k][1]), used = stat.spots + stat.pores + stat.hairs > 0;
+  if (fresh) { shown = {}; $('goals').innerHTML = Object.keys(LABEL).map(k => `<button id="g-${k}"><svg viewBox="0 0 18 18" aria-hidden="true">${ICON[k]}</svg><span></span></button>`).join(''); for (const k in LABEL) $('g-' + k).addEventListener('click', () => jump(k)); }
+  const g = goals(), extracted = ['spots', 'big'].every(k => g[k][0] >= g[k][1]), used = stat.spots > 0;
   for (const k in LABEL) { const [a, n] = g[k], done = k === 'clean' ? used && a : a >= n, t = done ? '✓' : k === 'clean' ? (used ? 'Wipe' : '–') : `${a}/${n}`; if (shown[k] === t) continue; const el = $('g-' + k); el.querySelector('span').textContent = t; el.setAttribute('aria-label', `${LABEL[k]}: ${k === 'clean' ? (done ? 'clean' : 'needs wiping') : a + ' of ' + n}. Jump to next.`); el.classList.toggle('ok', !!done); if (shown[k] !== undefined) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); } shown[k] = t; }
   if (extracted && g.clean[0] && !over && used) { over = true; const n = patch; setTimeout(() => n === patch && finish(), 900); }
   else if (extracted && !over && !stat.told) { stat.told = 1; const n = patch; setTimeout(() => { if (!over && n === patch) say('All out. Wipe up the mess to finish.'); }, 1500); }
 }
 function jump(k) {
   sfx.start(); const c = { x: cam.x, y: cam.y }, near = L => L.sort((a, b) => hyp(a.x - c.x, a.y - c.y) - hyp(b.x - c.x, b.y - c.y))[0]; let t, tl;
-  if (k === 'spots') { t = near(B.filter(b => !isPore(b) && !b.done)); tl = 'fingers'; }
-  if (k === 'pores') { t = near(B.filter(b => isPore(b) && !b.done)); tl = 'loop'; }
-  if (k === 'hairs') { t = near(hairs.filter(h => !h.out)); tl = 'tweezers'; }
+  if (k === 'spots' || k === 'big') { t = near(B.filter(b => b.big === (k === 'big') && !b.done)); tl = 'fingers'; }
   if (k === 'clean' && onGlass()) { setTool('pad'); return say('Wipe the mirror.'); }
-  if (k === 'clean') { tl = 'pad'; const M = []; mess.forEach((v, i) => { if (v > .13) M.push({ x: (i % GX + .5) * CELL, y: (Math.floor(i / GX) + .5) * CELL }); }); t = near([...body, ...strands.flatMap(s => s.n), ...hairs.filter(h => h.out), ...M]); }
-  if (!t) return say(k === 'clean' ? 'Nothing to wipe.' : 'All done here.'); setTool(tl); cam.vx = cam.vy = 0; cam.tz = k === 'spots' ? 1 : 1.25; cam.tx = t.x; cam.ty = t.y; clampCam();
+  if (k === 'clean') { tl = 'pad'; const M = []; mess.forEach((v, i) => { if (v > .13) M.push({ x: (i % GX + .5) * CELL, y: (Math.floor(i / GX) + .5) * CELL }); }); t = near([...body.filter(o => o.r > 2.3), ...strands.flatMap(s => s.n), ...M]); }
+  if (!t) return say(k === 'clean' ? 'Nothing to wipe.' : 'All done here.'); setTool(tl); cam.vx = cam.vy = 0; cam.tz = 1; cam.tx = t.x; cam.ty = t.y; clampCam();
 }
 function finish() {
   const q = stat.qt ? Math.round(100 * stat.q / stat.qt) : 0, mm = Math.round(stat.long * MM * 10) / 10, rec = mm > best.strand, far = Math.round(stat.jet * MM), recJ = far > (best.jet || 0); best.jet = Math.max(best.jet || 0, far); best.strand = Math.max(best.strand, mm); best.patch = Math.max(best.patch, patch); store.set('best', best); store.set('patch', patch + 1);
-  const R = [['Longest strand', `${mm} mm${rec ? ' (new best)' : ''}`], ['Best ever', `${best.strand} mm`], ['Furthest squirt', `${far} mm${recJ ? ' (new best)' : ''}`], ...(stat.mirror ? [['Mirror hits', `${stat.mirror}`]] : []), ['Technique', `${q}%`], ['Extracted', `${stat.spots + stat.pores + stat.hairs}`], ['Pads used', `${stat.pads}`]]; if (stat.giant) R.unshift(['Rare find', 'Giant blackhead']);
+  const R = [['Longest strand', `${mm} mm${rec ? ' (new best)' : ''}`], ['Best ever', `${best.strand} mm`], ['Furthest squirt', `${far} mm${recJ ? ' (new best)' : ''}`], ...(stat.mirror ? [['Mirror hits', `${stat.mirror}`]] : []), ['Technique', `${q}%`], ['Pads used', `${stat.pads}`]]; R.unshift(['Popped', `${stat.spots}`], ['Cores out whole', `${stat.cores} of ${B.filter(b => b.big).length}`]);
   $('stats').replaceChildren(...R.flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; })); $('endT').textContent = `${place} is clear`; $('end').hidden = false; $('next').focus({ preventScroll: true }); sfx.done();
 }
 function toggleHow(v) { $('how').hidden = !v; if (v) $('howX').focus({ preventScroll: true }); }
@@ -917,7 +915,7 @@ $('feelRow').hidden = feel.mode === 'none' || !navigator.maxTouchPoints; $('feel
 
 /* ------------------------------------------------------------------ run */
 pad.init(); pad.edge(); const dev = location.hash === '#dev'; let last = 0, slowF = 0, okF = 0;
-function begin(d) { const n = d && d.patch || (dev ? 1 : store.get('patch', 1)); newPatch(clamp(n | 0, 1, 9999)); setTimeout(() => say(feel.mode === 'none' ? 'Press beside the spot and hold. Let go, then go again.' : 'Press beside the spot, push in and hold. Let go, then go again.'), 500); if (!dev) requestAnimationFrame(tick); }
+function begin(d) { const n = d && d.patch || (dev ? 1 : store.get('patch', 1)); newPatch(clamp(n | 0, 1, 9999)); setTimeout(() => say(feel.mode === 'none' ? 'Press beside the pimple and hold. Let go, then go again.' : 'Press beside the pimple, push in and hold. Let go, go again.'), 500); if (!dev) requestAnimationFrame(tick); }
 function tick(t) {
   requestAnimationFrame(tick); const ms = last ? t - last : 16; last = t; if (document.hidden) return;
   if (ms > 24 && ms < 200) slowF++; else okF++; if (slowF + okF > 90) { if (slowF > 55 && quality > .8) { quality = Math.max(.8, quality * .82); resize(); } slowF = okF = 0; } // keep it smooth on older phones
@@ -926,5 +924,5 @@ function tick(t) {
 const hot = self.claude && self.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ patch }));
 if (hot && hot.ready) hot.ready(begin); else begin(hot && hot.data);
 self.pressIt = dev ? b => press(b, 'hold') : undefined;
-if (dev) self.game = { sfx, finish, get glass() { return glass; }, get shots() { return shots; }, get links() { return links; }, shootMirror, frame, draw, step, get B() { return B; }, get hairs() { return hairs; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, tw, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
+if (dev) self.game = { sfx, get full() { return draw.full || 0; }, get tiles() { return draw.tiles; }, spurt, breach, finish, get glass() { return glass; }, get shots() { return shots; }, get links() { return links; }, shootMirror, frame, draw, step, get B() { return B; }, get waves() { return waves; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
 }

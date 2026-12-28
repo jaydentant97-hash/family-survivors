@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pore decisions</title>
-<meta name="claude:search" content="A realistic pimple popping game. Squeeze spots, deep cysts and blackheads on a close-up patch of skin, pluck hairs, then wipe up the mess with cotton pads. Skin stretches, folds and trembles under pressure, then tears open along a ragged split, and the more pressure you build the bigger the burst of wet pus, clear fluid and blood. Perfect bursts splat on the mirror, and deep spots end with a stubborn core and root that slips out. An extraction or ASMR style simulator for phone or mouse.">
+<meta name="claude:search" content="A realistic pimple popping game. Work through a patch of skin crowded with pimples, from crops of small whiteheads to pressurised boils, deep cysts and a three-headed monster, then wipe up the mess with cotton pads. Skin stretches, folds and trembles as you squeeze, then tears open and bursts with force: jets, ripples through the skin, splats on the mirror, and stubborn cores that slip out with their roots. An extraction or ASMR style simulator for phone or mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#d9a78c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -34,7 +34,7 @@ header>*{pointer-events:auto}
 footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);display:grid;justify-items:center;gap:10px;padding:0 12px;pointer-events:none}
 #coach{background:#0e2a33e8;color:#fff;border-radius:16px;padding:9px 15px;max-width:min(430px,100%);text-align:center;transition:opacity .25s,transform .25s}
 #coach.off{opacity:0;transform:translateY(6px)}
-#dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;width:min(380px,100%);pointer-events:auto}
+#dock{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px;width:min(330px,100%);pointer-events:auto}
 #dock button{position:relative;height:62px;border-radius:17px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;color:var(--soft)}
 #dock svg{width:29px;height:29px}
 #dock [aria-pressed=true]{background:var(--glove);color:#fff}
@@ -75,17 +75,17 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <div class="tray" id="dock" role="group" aria-label="Tools">
     <button id="t-fingers" aria-pressed="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.500c5-.6 8.500 1.600 10.200 5.100 1 2.200-1.600 4.200-3.300 2.600C8 13.400 6 12.800 3 12.900"/><path d="M29 7.500c-5-.6-8.500 1.600-10.200 5.100-1 2.200 1.600 4.200 3.300 2.600 1.900-1.800 3.900-2.400 6.900-2.300"/><path d="M8.500 25c2-4.300 4.600-6.300 7.500-6.300s5.500 2 7.500 6.300"/><circle cx="16" cy="18.200" r="1.900" fill="currentColor" stroke="none"/></svg>Fingers</button>
     <button id="t-loop" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"><ellipse cx="10.500" cy="10" rx="5" ry="6" transform="rotate(-40 10.500 10)"/><path d="M14.800 14.600L27 28"/></svg>Loop</button>
-    <button id="t-tweezers" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M14.800 4C10 13 11 21 15 28h2c4-7 5-15 .2-24"/></svg>Tweezers</button>
     <button id="t-pad" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200"><circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="7" stroke-dasharray="1.200 3.200" stroke-linecap="round"/></svg>Pad<i id="dirt"></i></button>
   </div>
 </footer>
 <section class="sheet" id="how" hidden><div class="tray" role="dialog" aria-labelledby="howT">
   <h1 id="howT">Pore decisions</h1>
-  <p><b>Squeeze.</b> Press beside a spot and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
-  <p><b>Technique.</b> Pinch across the long side. Go wider for deep ones. Short, steady pulses beat one long push. The more pressure you build, the bigger the burst. Build it almost perfectly and it hits the mirror.</p>
-  <p><b>Cores.</b> Deep spots end with a core stuck in the split. Squeeze it up, let go, and go again until it slips out.</p>
-  <p><b>Tools.</b> Loop for blackheads, or to help a stubborn core. Tweezers for hairs: grab, then pull. Pad to wipe, usually twice. Tap Pad again for a fresh one.</p>
-  <p><b>Moving.</b> Drag bare skin, or tap a goal at the top to jump to the next one.</p>
+  <p><b>Squeeze.</b> Press beside a pimple and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
+  <p><b>Small ones</b> go in one squeeze. Press right on them, one after another.</p>
+  <p><b>Big ones</b> are under pressure. Pinch across the long side with short, steady pulses, and let go in between. The more pressure you build, the harder they go. Build it almost perfectly and it hits the mirror.</p>
+  <p><b>Cores.</b> Big ones end with a core stuck in the split. Squeeze it up, let go, and go again until it slips out.</p>
+  <p><b>Tools.</b> Loop pops small ones and helps with a stubborn core. Pad to wipe. Tap Pad again for a fresh one.</p>
+  <p><b>Moving.</b> Swipe the skin, or tap a goal at the top to jump to the next one.</p>
   <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
   <div class="row"><button class="ghost" id="guides" aria-pressed="true">Guides on</button><button class="ghost" id="skip">New patch</button></div>
   <button class="big" id="howX">Back to it</button>
@@ -223,19 +223,19 @@ precision highp float;precision highp int;out vec4 o;
 uniform sampler2D tDet,tBase,tP,tW,tFilm;
 uniform vec2 uRes,uView,uCam,uWorld,uTone;uniform float uSc,uT;
 uniform int uN,uHn;
-uniform vec4 uB0[14],uB1[14],uB2[14]; // x y R height | red tight purple seed | cos sin aspect boost
-uniform vec4 uH0[16],uH1[16];         // x y r white | open black bulge tension (contents left, once open)
-uniform vec4 uH2[16],uH3[16];         // tear angle, half length, half width, thinness | weak point x y, peel, seed
+uniform vec4 uB0[16],uB1[16],uB2[16]; // x y R height | red tight purple seed | cos sin aspect -
+uniform vec4 uH0[18],uH1[18];         // x y r white | open - bulge tension (contents left, once open)
+uniform vec4 uH2[18],uH3[18];         // tear angle, half length, half width, thinness | weak point x y, peel, seed
 uniform vec4 uF[2];uniform vec4 uD;   // finger x y press sigma | drag vectors
-uniform vec4 uAx,uFc;                 // axis, fold amount, half width | centre, R
-uniform vec4 uRing,uTent;             // loop x y r press | hair root x y pull height
-uniform vec2 uTentD;
+uniform vec4 uAx,uFc;                 // axis, fold amount, half width | centre, R, seed
+uniform vec4 uRing;                   // loop x y r press
+uniform vec4 uWv[2];                  // ripples from a burst: x y radius height
 const float K=.40;
 float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vn(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
 float g2(vec2 e,float s){return exp(-dot(e,e)/(2.*s*s));}
 vec2 disp(vec2 p){
-  return uD.xy*g2(p-uF[0].xy,uF[0].w)+uD.zw*g2(p-uF[1].xy,uF[1].w)+uTentD*g2(p-uTent.xy,7.);
+  return uD.xy*g2(p-uF[0].xy,uF[0].w)+uD.zw*g2(p-uF[1].xy,uF[1].w);
 }
 float rad(int i,vec2 e){
   vec4 b=uB2[i];e=vec2(dot(e,b.xy)/b.z,dot(e,vec2(-b.y,b.x)));
@@ -265,7 +265,7 @@ float fold(vec2 p,out float env){
   env=0.;if(uAx.z<.002||R<1.)return 1.;
   float U=max(uAx.w,R*.7);
   env=uAx.z*exp(-u*u/(U*U*.75))*mix(.20,1.,smoothstep(.45,1.10,av))*exp(-max(0.,av-.9)*max(0.,av-.9)*.95);
-  float sp=R*.27+2.2,n=vn(vec2(u/sp*.55,v*.017)+uB1[0].w*7.);
+  float sp=R*.27+2.2,n=vn(vec2(u/sp*.55,v*.017)+uFc.w*7.);
   float ph=u/(sp*(1.+.13*av))+1.5*(n-.5)+.7*sin(v*.021+3.);
   env*=.45+.8*vn(vec2(u/sp*.9+31.,v*.013));
   float s=sin(ph*1.5708);return 1.-exp(-3.6*s*s);
@@ -294,7 +294,7 @@ float macro(vec2 p){
   h-=uF[0].z*g2(p-uF[0].xy,uF[0].w*.62)+uF[1].z*g2(p-uF[1].xy,uF[1].w*.62);
   float en,f=fold(p,en);h+=en*(f-.72)*(uFc.z*.17+1.2);
   if(uRing.w>.01){float d=length(p-uRing.xy);h+=uRing.w*(-3.4*exp(-(d-uRing.z)*(d-uRing.z)/5.)+3.2*exp(-d*d/(uRing.z*uRing.z)*1.4));}
-  h+=uTent.z*exp(-length(p-uTent.xy)/7.);
+  for(int i=0;i<2;i++)if(uWv[i].w>.01){float w=9.+.06*uWv[i].z,k=(length(p-uWv[i].xy)-uWv[i].z)/w;if(abs(k)<3.2)h+=uWv[i].w*(1.-1.6*k*k)*exp(-k*k);}
   return h+tearH;
 }
 float paste(vec2 uv){return log(1.+textureLod(tP,uv,0.).r)/K;}
@@ -310,7 +310,7 @@ void main(){
   vec4 pn=log(1.+vec4(Pe.r,Pw.r,Ps.r,Pn.r))/K;float ph=log(1.+P.r)/K,pm=(2.*smoothstep(.12,.75,ph)+dot(smoothstep(vec4(.12),vec4(.75),pn),vec4(1)))/6.;
   vec2 pg=clamp(vec2(pn.x-pn.y,pn.z-pn.w)/(2.*upx),-3.,3.);P+=.25*(Pe+Pw+Pn+Ps); // edges borrow colour from their neighbours
   vec2 pr=p-lg*lh*.9; // light bends through the fluid
-  float h0=macro(p),t0=tearH,hx=macro(p+vec2(.55,0)),tx1=tearH,hy=macro(p+vec2(0,.55)),ty1=tearH;vec2 mg=vec2(hx-h0,hy-h0)/.55,mp=mg-vec2(tx1-t0,ty1-t0)/.55*smoothstep(.6,2.6,ph);
+  float h0=macro(p),t0=tearH,hx=macro(p+vec2(.55,0)),tx1=tearH,hy=macro(p+vec2(0,.55)),ty1=tearH;vec2 mg=vec2(hx-h0,hy-h0)/.55,mp=mg-vec2(tx1-t0,ty1-t0)/.55*smoothstep(.6,2.6,ph);mg/=sqrt(1.+.20*dot(mg,mg));mp/=sqrt(1.+.20*dot(mp,mp)); // steep sides keep some light
   vec2 q=pr-disp(pr);
   // relief
   const mat2 RT=mat2(.8,.6,-.6,.8);
@@ -323,17 +323,16 @@ void main(){
   float mel=uTone.x*(.55+1.5*B.g)+smoothstep(.55,.95,B.g)*.9,hem=uTone.y*(.45+1.1*B.r)+B.b*.045,pur=B.b*.075,tight=0.,core=0.;
   for(int i=0;i<uN;i++){
     vec2 e=q-uB0[i].xy;float R=uB0[i].z;if(dot(e,e)>R*R*12.)continue;
-    float r=rad(i,e)+.14*(B.r-.5);vec4 b=uB1[i];
+    float r=rad(i,e)+.14*(B.r-.5),fd=1.-smoothstep(6.,12.,dot(e,e)/(R*R));vec4 b=uB1[i];
     float c=smoothstep(1.22,.35,r);core=max(core,c);
-    hem+=b.x*(.95*c+.60*exp(-r*r*.62)+.20*exp(-r*r*.22));
-    pur+=b.z*(.8*c+.5*exp(-r*r*.5));
+    hem+=b.x*(.95*c+fd*(.60*exp(-r*r*.62)+.20*exp(-r*r*.22)));
+    pur+=b.z*(.8*c+fd*.5*exp(-r*r*.5));
     float t=b.y*smoothstep(1.05,.2,r);tight=max(tight,t);hem*=1.-.36*t;
   }
   float en,fr=fold(p,en);
   hem+=en*(1.-fr)*1.0+F.a*.95;
   float bl=clamp(uF[0].z*.10,0.,1.)*g2(p-uF[0].xy,uF[0].w*.6)+clamp(uF[1].z*.10,0.,1.)*g2(p-uF[1].xy,uF[1].w*.6);
   if(uRing.w>.01){float d=length(p-uRing.xy);bl+=uRing.w*.7*exp(-(d-uRing.z)*(d-uRing.z)/14.);}
-  bl+=clamp(uTent.z*.12,0.,.8)*g2(p-uTent.xy,6.);
   hem*=1.-.80*min(bl,1.);
   hem+=po*.35*(1.-tight);
   vec3 alb=vec3(.93,.78,.665)*exp(-mel*vec3(.75,.95,1.15))*exp(-hem*vec3(.13,.98,.86))*exp(-pur*vec3(.52,.80,.40));
@@ -345,10 +344,9 @@ void main(){
     float w=1.+.20*(vn(e/a.z*1.1+a.yx*.7)-.5),d=length(e)/a.z*w;
     float t=b.w;
     alb*=mix(vec3(1),vec3(1.05,.72,.70),a.w*exp(-(d-1.35)*(d-1.35)*5.)*.55); // angry rim
-    float m=a.w*smoothstep(1.18,.50,d)*(1.-b.y);
+    float m=a.w*smoothstep(1.18,.50,d);
     vec3 pc=mix(vec3(.86,.62,.27),vec3(.90,.82,.585),clamp(t*1.05+.12*smoothstep(.8,.0,d),0.,1.));
     alb=mix(alb,pc,m*(.70+.28*t));gl=max(gl,m*(.35+.65*t));mk=mix(mk,.10,m);
-    float k=a.w*b.y*smoothstep(1.06,.72,d);alb=mix(alb,vec3(.050,.030,.018)*(1.+.9*vn(e*1.6)),k*.96);mk=mix(mk,1.5,k);
     vec4 tr=uH2[i];
     if(tr.w>.001||tr.y>.02){
       float fl;vec2 t;float s=slit(i,e,fl,t);
