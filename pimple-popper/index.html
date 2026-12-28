@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pore decisions</title>
-<meta name="claude:search" content="A realistic pimple popping game. Squeeze spots, deep cysts and blackheads on a close-up patch of skin, pluck hairs, then wipe up the mess with cotton pads. Skin stretches, folds and trembles under pressure before each pop, with wet pus, clear fluid and blood. An extraction or ASMR style simulator for phone or mouse.">
+<meta name="claude:search" content="A realistic pimple popping game. Squeeze spots, deep cysts and blackheads on a close-up patch of skin, pluck hairs, then wipe up the mess with cotton pads. Skin stretches, folds and trembles under pressure, then tears open along a ragged split, and the more pressure you build the bigger the burst of wet pus, clear fluid and blood. An extraction or ASMR style simulator for phone or mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#d9a78c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -58,7 +58,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 .opt input:not([switch]){width:22px;height:22px}
 #hap{position:fixed;left:-99px;top:0;opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-#how .big{position:sticky;bottom:0;box-shadow:0 -10px 12px 2px #fbfdfd,0 24px 0 4px #fbfdfd}
+#how .big,#end .big{position:sticky;bottom:0;box-shadow:0 -10px 12px 2px #fbfdfd,0 24px 0 4px #fbfdfd}
 </style>
 </head>
 <body>
@@ -82,7 +82,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 <section class="sheet" id="how" hidden><div class="tray" role="dialog" aria-labelledby="howT">
   <h1 id="howT">Pore decisions</h1>
   <p><b>Squeeze.</b> Press beside a spot and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
-  <p><b>Technique.</b> Pinch across the long side. Go wider for deep ones. Short, steady pulses beat one long push.</p>
+  <p><b>Technique.</b> Pinch across the long side. Go wider for deep ones. Short, steady pulses beat one long push. The more pressure you build, the bigger the burst.</p>
   <p><b>Tools.</b> Loop for blackheads and stubborn plugs. Tweezers for hairs: grab, then pull. Pad to wipe, usually twice. Tap Pad again for a fresh one.</p>
   <p><b>Moving.</b> Drag bare skin, or tap a goal at the top to jump to the next one.</p>
   <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
@@ -223,7 +223,8 @@ uniform sampler2D tDet,tBase,tP,tW,tFilm;
 uniform vec2 uRes,uView,uCam,uWorld,uTone;uniform float uSc,uT;
 uniform int uN,uHn;
 uniform vec4 uB0[14],uB1[14],uB2[14]; // x y R height | red tight purple seed | cos sin aspect boost
-uniform vec4 uH0[16],uH1[16];         // x y r white | open black bulge tension
+uniform vec4 uH0[16],uH1[16];         // x y r white | open black bulge tension (contents left, once open)
+uniform vec4 uH2[16],uH3[16];         // tear angle, half length, half width, thinness | weak point x y, peel, seed
 uniform vec4 uF[2];uniform vec4 uD;   // finger x y press sigma | drag vectors
 uniform vec4 uAx,uFc;                 // axis, fold amount, half width | centre, R
 uniform vec4 uRing,uTent;             // loop x y r press | hair root x y pull height
@@ -240,6 +241,23 @@ float rad(int i,vec2 e){
   float a=uB1[i].w;
   e/=uB0[i].z;return length(e)*(1.+.055*sin(e.x*1.5+e.y*.8+a*19.)+.035*sin(e.y*2.6-e.x+a*47.));
 }
+// distance to the edge of the ragged tear in head radii, below 0 inside it. fl = how far the loose skin is peeled back
+float slit(int i,vec2 e,out float fl,out vec2 q){
+  vec4 t=uH2[i],w=uH3[i];q=e/uH0[i].z-w.xy;float c=cos(t.x),s=sin(t.x);q=vec2(dot(q,vec2(c,s)),dot(q,vec2(-s,c)));
+  float sd=w.w*57.;q.y+=(.16+.26*t.y)*(vn(vec2(q.x*2.1+sd,3.))-.5);
+  float L=max(t.y,.02),x=q.x/L,k=q.y<0.?0.:9.,ts=max(0.,1.-x*x);
+  float n=vn(vec2(q.x*2.7+sd,k))*.80+vn(vec2(q.x*6.5+sd,k+40.))*.20;
+  float d=abs(q.y)-t.z*pow(ts,.62)*(.40+1.15*n);
+  if(abs(x)>1.)d=length(vec2(abs(q.x)-L,q.y));
+  float f=vn(vec2(q.x*2.4+sd*1.7,k+80.));fl=w.z*(.17+.30*f*f+.08*n)*sqrt(max(0.,1.-x*x*.86));
+  if(t.y>.95){ // a hard burst forks
+    float g=w.w<.5?1.:-1.;vec2 r=q-vec2((w.w-.5)*L,0.);r=vec2(dot(r,vec2(.52,.854*g)),dot(r,vec2(-.854*g,.52)));
+    float M=(t.y-.95)*1.5+.12,y=clamp(r.x/M,0.,1.),d2=abs(r.y)-t.z*.62*(1.-y)*(.5+.9*vn(vec2(r.x*4.+sd,60.)));
+    if(r.x<0.||r.x>M)d2=length(vec2(max(-r.x,r.x-M),r.y));
+    if(d2<d){d=d2;fl=max(fl*.6,w.z*.28*(1.-y));}
+  }
+  return d;
+}
 // ridge = 0 in a fold valley, 1 on a crest
 float fold(vec2 p,out float env){
   vec2 e=p-uFc.xy;float R=uFc.z,u=dot(e,uAx.xy),v=dot(e,vec2(-uAx.y,uAx.x)),av=abs(v)/R;
@@ -251,8 +269,9 @@ float fold(vec2 p,out float env){
   env*=.45+.8*vn(vec2(u/sp*.9+31.,v*.013));
   float s=sin(ph*1.5708);return 1.-exp(-3.6*s*s);
 }
+float tearH; // the tear's own share of the height, so paste lying over it can hide it
 float macro(vec2 p){
-  vec2 q=p-disp(p);float h=0.;
+  vec2 q=p-disp(p);float h=0.;tearH=0.;
   for(int i=0;i<uN;i++){
     vec2 e=q-uB0[i].xy;float R=uB0[i].z;if(dot(e,e)>R*R*9.)continue;
     float r=rad(i,e),a=max(0.,1.-r*r);
@@ -261,15 +280,21 @@ float macro(vec2 p){
   for(int i=0;i<uHn;i++){
     vec4 a=uH0[i],b=uH1[i];vec2 e=q-a.xy;float d=length(e)/a.z;if(d>3.2)continue;
     h+=b.z*exp(-d*d*.95);
-    float w=1.+.20*(vn(e/a.z*1.1+a.yx*.7)-.5);
-    h-=b.x*a.z*.95*smoothstep(.95,.2,d*w);
-    h+=b.x*a.z*.20*exp(-(d-1.18)*(d-1.18)*9.);
+    if(uH2[i].y>.02){
+      float fl;vec2 t;float s=slit(i,e,fl,t);
+      tearH-=a.z*mix(.60,.26,uH1[i].w)*smoothstep(.07,-.26,s);
+      tearH+=uH3[i].z*a.z*.19*smoothstep(-.06,.45*fl+.05,s)*(1.-smoothstep(fl*.45,fl+.20,s)); // lips curl up and out
+    }else{
+      float w=1.+.20*(vn(e/a.z*1.1+a.yx*.7)-.5);
+      h-=b.x*a.z*.95*smoothstep(.95,.2,d*w);
+      h+=b.x*a.z*.20*exp(-(d-1.18)*(d-1.18)*9.);
+    }
   }
   h-=uF[0].z*g2(p-uF[0].xy,uF[0].w*.62)+uF[1].z*g2(p-uF[1].xy,uF[1].w*.62);
   float en,f=fold(p,en);h+=en*(f-.72)*(uFc.z*.17+1.2);
   if(uRing.w>.01){float d=length(p-uRing.xy);h+=uRing.w*(-3.4*exp(-(d-uRing.z)*(d-uRing.z)/5.)+3.2*exp(-d*d/(uRing.z*uRing.z)*1.4));}
   h+=uTent.z*exp(-length(p-uTent.xy)/7.);
-  return h;
+  return h+tearH;
 }
 float paste(vec2 uv){return log(1.+textureLod(tP,uv,0.).r)/K;}
 float wetH(vec2 uv){vec4 w=textureLod(tW,uv,0.);return w.r>.001?(w.b/w.r)*.62*sqrt(max(0.,1.-.34/max(w.r,.34))):0.;}
@@ -280,10 +305,11 @@ void main(){
   vec4 W=textureLod(tW,uv,0.);float lm=smoothstep(.30,.42,W.r);vec2 lg=vec2(0);float lh=0.;
   if(W.r>.02){vec2 t=tx*2.;lh=wetH(uv);lg=vec2(wetH(uv+vec2(t.x,0))-wetH(uv-vec2(t.x,0)),wetH(uv-vec2(0,t.y))-wetH(uv+vec2(0,t.y)))/(4.*upx);lg=clamp(lg,-2.2,2.2)*lm;}
   // paste
-  vec4 P=textureLod(tP,uv,0.);float ph=log(1.+P.r)/K,pm=smoothstep(.12,.75,ph);vec2 pg=vec2(0);
-  if(ph>.01){pg=vec2(paste(uv+vec2(tx.x,0))-paste(uv-vec2(tx.x,0)),paste(uv-vec2(0,tx.y))-paste(uv+vec2(0,tx.y)))/(2.*upx);pg=clamp(pg,-3.,3.);}
+  vec4 P=textureLod(tP,uv,0.),Pe=textureLod(tP,uv+vec2(tx.x,0),0.),Pw=textureLod(tP,uv-vec2(tx.x,0),0.),Pn=textureLod(tP,uv+vec2(0,tx.y),0.),Ps=textureLod(tP,uv-vec2(0,tx.y),0.);
+  vec4 pn=log(1.+vec4(Pe.r,Pw.r,Ps.r,Pn.r))/K;float ph=log(1.+P.r)/K,pm=(2.*smoothstep(.12,.75,ph)+dot(smoothstep(vec4(.12),vec4(.75),pn),vec4(1)))/6.;
+  vec2 pg=clamp(vec2(pn.x-pn.y,pn.z-pn.w)/(2.*upx),-3.,3.);P+=.25*(Pe+Pw+Pn+Ps); // edges borrow colour from their neighbours
   vec2 pr=p-lg*lh*.9; // light bends through the fluid
-  float h0=macro(p);vec2 mg=vec2(macro(p+vec2(1,0))-h0,macro(p+vec2(0,1))-h0);
+  float h0=macro(p),t0=tearH,hx=macro(p+vec2(.55,0)),tx1=tearH,hy=macro(p+vec2(0,.55)),ty1=tearH;vec2 mg=vec2(hx-h0,hy-h0)/.55,mp=mg-vec2(tx1-t0,ty1-t0)/.55*smoothstep(.6,2.6,ph);
   vec2 q=pr-disp(pr);
   // relief
   const mat2 RT=mat2(.8,.6,-.6,.8);
@@ -322,9 +348,29 @@ void main(){
     vec3 pc=mix(vec3(.86,.62,.27),vec3(.90,.82,.585),clamp(t*1.05+.12*smoothstep(.8,.0,d),0.,1.));
     alb=mix(alb,pc,m*(.70+.28*t));gl=max(gl,m*(.35+.65*t));mk=mix(mk,.10,m);
     float k=a.w*b.y*smoothstep(1.06,.72,d);alb=mix(alb,vec3(.050,.030,.018)*(1.+.9*vn(e*1.6)),k*.96);mk=mix(mk,1.5,k);
-    float hl=b.x*smoothstep(1.02,.52,d);hole=max(hole,hl);
-    alb=mix(alb,mix(vec3(.30,.020,.018),vec3(.055,.004,.005),smoothstep(.85,.1,d)),hl*.95);
-    alb*=mix(vec3(1),vec3(1.04,.60,.58),b.x*exp(-(d-1.25)*(d-1.25)*7.)*.6);gl=max(gl,b.x*smoothstep(1.7,.7,d));
+    vec4 tr=uH2[i];
+    if(tr.w>.001||tr.y>.02){
+      float fl;vec2 t;float s=slit(i,e,fl,t);
+      // stretched thin, the roof turns see-through and pale stress lines show where it will go
+      float th=tr.w*smoothstep(1.05,.15,length(t*vec2(.72,1.15))/(.35+.60*tr.w));
+      alb=mix(alb,vec3(.86,.70,.30),th*.62);gl=max(gl,th);mk=mix(mk,.05,th);
+      alb=mix(alb,vec3(.98,.95,.86),tr.w*tr.w*(1.-b.x)*.75*exp(-t.y*t.y*150.)*smoothstep(.95,.1,abs(t.x)/(.25+.6*tr.w)));
+      if(tr.y>.02){
+        float in_=smoothstep(.035,-.05,s),peel=smoothstep(.0,.05,s)*(1.-smoothstep(fl,fl+.07,s))*step(.02,uH3[i].z);
+        alb*=1.-.26*uH3[i].z*smoothstep(fl+.30,fl+.04,s)*(1.-peel)*(1.-in_);                    // the flap shades the skin beside it
+        vec3 skinny=mix(alb*1.30+.05,vec3(.93,.80,.61),.62);skinny=mix(skinny,vec3(.99,.93,.80),smoothstep(fl-.16,fl+.01,s)*.45);
+        alb=mix(alb,skinny,peel*.92);gl=max(gl,peel*.75);mk=mix(mk,.30,peel);
+        alb=mix(alb,vec3(.66,.17,.13),.62*b.x*exp(-pow((s-.01)/.05,2.)));                       // raw edge
+        vec3 deep=mix(vec3(.34,.022,.020),vec3(.07,.005,.006),smoothstep(-.05,-.34,s));
+        deep=mix(deep,vec3(.88,.77,.49),b.w*b.x*.92*smoothstep(-.03,-.16,s));
+        alb=mix(alb,deep,in_);hole=max(hole,in_*b.x*(1.-.85*b.w));gl=max(gl,in_*b.x);
+      }
+      alb*=mix(vec3(1),vec3(1.04,.66,.64),b.x*exp(-(d-1.25)*(d-1.25)*5.)*.5);
+    }else{
+      float hl=b.x*smoothstep(1.02,.52,d);hole=max(hole,hl);
+      alb=mix(alb,mix(vec3(.30,.020,.018),vec3(.055,.004,.005),smoothstep(.85,.1,d)),hl*.95);
+      alb*=mix(vec3(1),vec3(1.04,.60,.58),b.x*exp(-(d-1.25)*(d-1.25)*7.)*.6);gl=max(gl,b.x*smoothstep(1.7,.7,d));
+    }
   }
   // residue
   float gr=F.r*(.62+.5*cav);
@@ -370,7 +416,7 @@ void main(){
     vec3 a=mix(vec3(.80,.715,.475),vec3(.74,.555,.235),smoothstep(0.,.55,tone));a=mix(a,vec3(.060,.032,.018),smoothstep(.55,1.,tone));
     a*=.90+.20*n;
     a=mix(a,a*vec3(.95,.34,.30),clamp(smoothstep(.1,.8,W.g)*.85,0.,1.));
-    vec3 Np=normalize(vec3(-(mg*.7+pg*.85),1.)),wp=vec3(.55,.46,.30);
+    vec3 Np=normalize(vec3(-(mp*.7+pg*.85),1.)),wp=vec3(.55,.46,.30);
     vec3 dp=max(vec3(0),(dot(Np,L)+wp)/(1.+wp));
     float occ=.62+.38*smoothstep(0.,3.6,ph);
     // neighbouring coils shade one another
@@ -378,7 +424,7 @@ void main(){
     vec3 cp=a*(dp*vec3(1.04,.99,.90)*(1.-.26*ss)+amb*occ*1.05);
     cp+=a*vec3(.10,.028,.012)*(1.-smoothstep(0.,3.,ph)); // skin glow through thin edges
     float np=max(0.,dot(Np,Hv));
-    vec3 Ng=normalize(vec3(-(mg*.7+pg*1.15),1.));float ng=max(0.,dot(Ng,Hv));
+    vec3 Ng=normalize(vec3(-(mp*.7+pg*1.15),1.));float ng=max(0.,dot(Ng,Hv));
     cp+=vec3(1.,.985,.96)*(wet*(.85*smoothstep(.962,.988,ng)+.20*pow(np,22.)+.10*smoothstep(.90,.99,dot(reflect(-V,Ng),normalize(vec3(.75,.35,.55)))))+.04*pow(np,10.)+wet*.10*pow(1.-Np.z,3.));
     col=mix(col,cp,pm);
   }
