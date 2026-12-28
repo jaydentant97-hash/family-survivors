@@ -1,0 +1,724 @@
+'use strict';
+{
+/* ------------------------------------------------------------------ helpers */
+const $ = id => document.getElementById(id);
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const W = 960, H = 1400, TAU = Math.PI * 2, MM = 0.1;      // 1 world unit is about 0.1 mm of skin
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const lerp = (a, b, t) => a + (b - a) * t;
+const ss = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const hyp = Math.hypot;
+let seed = (Date.now() ^ 0x5bd1e995) >>> 0;
+const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const rr = (a, b) => a + (b - a) * rnd();
+const pick = a => a[Math.floor(rnd() * a.length)];
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('pore-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('pore-' + k, JSON.stringify(v)); } catch { } } };
+
+/* ------------------------------------------------------------------ sound and touch */
+const sfx = (() => {
+  let ac, out, noise, ooze, oozeF, oozeG, wipeG, wipeF, wob = 0, on = store.get('sound', true), nextGrain = 0, nextBub = 0;
+  function start() {
+    if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
+    const C = self.AudioContext || self.webkitAudioContext; if (!C) return;
+    ac = new C(); ac.resume().catch(() => { });
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+    out = ac.createGain(); out.gain.value = on ? .8 : 0; out.connect(comp); comp.connect(ac.destination);
+    const n = ac.sampleRate * 2; noise = ac.createBuffer(1, n, ac.sampleRate);
+    const d = noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    // a tiny close room, so everything sits near your ear
+    const ir = ac.createBuffer(2, ac.sampleRate * .16, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / b.length, 5); }
+    const cv = ac.createConvolver(), cg = ac.createGain(); cv.buffer = ir; cg.gain.value = .22; out.connect(cv); cv.connect(cg); cg.connect(comp);
+    const loop = (type, f, q) => { const s = ac.createBufferSource(); s.buffer = noise; s.loop = true; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ac.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(out); s.start(); return [fl, g]; };
+    [oozeF, oozeG] = loop('bandpass', 420, 5); [ooze] = [1];
+    [wipeF, wipeG] = loop('bandpass', 1500, .7);
+  }
+  function burst(t, f0, f1, q, len, g, type = 'bandpass') {
+    const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
+    const a = ac.createGain(); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .0015); a.gain.exponentialRampToValueAtTime(.0004, t + len);
+    s.connect(f); f.connect(a); a.connect(out); s.start(t, Math.random() * 1.6); s.stop(t + len + .02);
+  }
+  function tone(t, f0, f1, len, g, type = 'sine') {
+    const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
+    const a = ac.createGain(); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .002); a.gain.exponentialRampToValueAtTime(.0004, t + len);
+    o.connect(a); a.connect(out); o.start(t); o.stop(t + len + .02);
+  }
+  const ok = () => ac && on && ac.state === 'running';
+  return {
+    start, get on() { return on; },
+    toggle() { on = !on; store.set('sound', on); start(); if (out) out.gain.setTargetAtTime(on ? .8 : 0, ac.currentTime, .02); if (on && ac) tone(ac.currentTime + .03, 520, 420, .09, .12); return on; },
+    // stick-slip creak: grains come faster and higher as the skin tightens
+    creak(p, tn) {
+      if (!ok() || p < .22) return; const t = ac.currentTime; if (t < nextGrain) return;
+      const k = clamp(p * .45 + tn * .75, 0, 1.2); nextGrain = t + lerp(.13, .018, clamp(k)) * (.6 + Math.random() * .9);
+      const f = lerp(260, 980, clamp(k)) * (.85 + Math.random() * .35); burst(t, f, f * .8, 9 + 10 * k, .022 + Math.random() * .02, .5 + 1.7 * k);
+    },
+    pop(s) {
+      if (!ok()) return; const t = ac.currentTime + .001;
+      burst(t, 5200, 2600, .8, .012, .55 + .3 * s, 'highpass'); tone(t, 330 - 90 * s, 62, .07 + .05 * s, .55 + .45 * s);
+      burst(t + .004, 1500 - 350 * s, 330, 3.2, .075 + .05 * s, .9 + .5 * s); burst(t + .035, 900, 380, 1.4, .15 + .12 * s, .20 + .22 * s);
+      for (let i = 0; i < 3 + s * 5; i++) { const u = t + .05 + Math.random() * .22; tone(u, rr(380, 760), rr(900, 1500), .02, .05); }
+    },
+    splat(r) { if (!ok()) return; const t = ac.currentTime + Math.random() * .01; burst(t, rr(500, 900) - r * 20, 210, 2.4, .05, clamp(r / 26, .03, .3)); },
+    ooze(f, wet, dt) {
+      if (!ac) return; const t = ac.currentTime; wob += dt;
+      oozeG.gain.setTargetAtTime(on ? clamp(f) * .68 * (.55 + .45 * Math.sin(wob * 23 + 3 * Math.sin(wob * 7.3))) : 0, t, .02);
+      oozeF.frequency.setTargetAtTime(330 + 260 * wet + 190 * Math.sin(wob * 9.1) + 140 * Math.sin(wob * 21.7), t, .02);
+      if (ok() && f > .05 && t > nextBub) { nextBub = t + (.03 + Math.random() * .16) / (.4 + f); const a = rr(240, 620); tone(t, a, a * rr(1.5, 2.3), rr(.014, .036), .05 + .10 * f); }
+    },
+    wipe(v) { if (!ac) return; const t = ac.currentTime; wipeG.gain.setTargetAtTime(on ? clamp(v) * .13 : 0, t, .04); wipeF.frequency.setTargetAtTime(900 + 1400 * clamp(v), t, .05); },
+    freed(s) {
+      if (!ok()) return; const t = ac.currentTime + .002; tone(t, 190, 44, .26, .8 + .2 * s); burst(t, 700, 170, 4, .19, .9 + .4 * s); burst(t + .05, 2600, 600, 1.2, .10, .22);
+      for (let i = 0; i < 6; i++) tone(t + .10 + i * .035 + Math.random() * .02, 420 + i * 70, 980 + i * 90, .02, .055);
+    },
+    tick(p = 1) { if (ok()) { tone(ac.currentTime, 720 * p, 690 * p, .05, .10); } },
+    steel() { if (ok()) { const t = ac.currentTime; tone(t, 3100, 3060, .05, .035); tone(t, 4730, 4700, .03, .02); } },
+    pluck() { if (!ok()) return; const t = ac.currentTime; tone(t, 1300, 300, .035, .32); burst(t, 4200, 1500, 2, .025, .32); },
+    drip() { if (ok()) { const a = rr(500, 700); tone(ac.currentTime, a, a * 1.7, .03, .06); } },
+    done() { if (!ok()) return; [523, 659, 784].forEach((f, i) => tone(ac.currentTime + i * .09, f, f, .28, .11, 'triangle')); }
+  };
+})();
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let lastBuzz = 0;
+function buzz(p, force) {
+  const t = performance.now(); if (!force && t - lastBuzz < 40) return; lastBuzz = t;
+  try { if (navigator.vibrate) navigator.vibrate(p); else if (IOS) $('hap').click(); } catch { }
+}
+
+/* ------------------------------------------------------------------ WebGL */
+const cv = $('skin'), ov = $('over'), cx = ov.getContext('2d');
+const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+const floatOK = gl && (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+if (!gl || !floatOK) { $('fail').hidden = false; throw new Error('WebGL2 with float targets is needed'); }
+const src = id => $(id).textContent;
+function prog(vs, fs) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, src(vs)], [gl.FRAGMENT_SHADER, src(fs)]]) {
+    const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(vs + '/' + fs + ': ' + gl.getShaderInfoLog(o)); gl.attachShader(p, o);
+  }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i), k = a.name.replace('[0]', ''); u[k] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+function target(w, h, float, mip) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  const lv = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
+  gl.texStorage2D(gl.TEXTURE_2D, lv, float ? gl.RGBA16F : gl.RGBA8, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const wr = mip ? gl.REPEAT : gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wr); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wr);
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); return { t, f, w, h };
+}
+const drop = o => { if (o) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } };
+const PM = prog('vsFull', 'fsMain'), PP = prog('vsSprite', 'fsPaste'), PW = prog('vsSprite', 'fsWet'), PF = prog('vsSprite', 'fsFilm'), PD = prog('vsFull', 'fsDetail'), PB = prog('vsFull', 'fsBase'), PC = prog('vsFull', 'fsFlat');
+class Batch {
+  constructor(max) {
+    this.max = max; this.a = new Float32Array(max * 12); this.n = 0; this.b = gl.createBuffer(); this.v = gl.createVertexArray();
+    gl.bindVertexArray(this.v); gl.bindBuffer(gl.ARRAY_BUFFER, this.b); gl.bufferData(gl.ARRAY_BUFFER, this.a.byteLength, gl.DYNAMIC_DRAW);
+    for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(i, 1); }
+    gl.bindVertexArray(null);
+  }
+  add(...v) { if (this.n < this.max) this.a.set(v, this.n++ * 12); }
+  draw(pr, uv) {
+    if (!this.n) return; gl.useProgram(pr.p); gl.uniform4fv(pr.u.uV, uv); gl.bindVertexArray(this.v); gl.bindBuffer(gl.ARRAY_BUFFER, this.b);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.a.subarray(0, this.n * 12)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); gl.bindVertexArray(null);
+  }
+}
+const bP = new Batch(3600), bW = new Batch(900), bFa = new Batch(1400), bFs = new Batch(900);
+const FS = 1.5, tFilm = target(W * FS, H * FS), tBase = target(W, H);
+const DS = 1024, tDet = target(DS, DS, false, true);
+gl.bindFramebuffer(gl.FRAMEBUFFER, tDet.f); gl.viewport(0, 0, DS, DS); gl.useProgram(PD.p); gl.uniform1f(PD.u.uSize, DS); gl.drawArrays(gl.TRIANGLES, 0, 3);
+gl.bindTexture(gl.TEXTURE_2D, tDet.t); gl.generateMipmap(gl.TEXTURE_2D);
+let tP, tW, vw = 1, vh = 1, dpr = 1, rs = 1, sc0 = 1;
+let quality = clamp(devicePixelRatio || 1, 1, 2);
+function resize() {
+  vw = Math.max(1, innerWidth); vh = Math.max(1, innerHeight); dpr = clamp(devicePixelRatio || 1, 1, 2); rs = quality;
+  cv.width = Math.round(vw * rs); cv.height = Math.round(vh * rs); ov.width = Math.round(vw * dpr); ov.height = Math.round(vh * dpr);
+  drop(tP); drop(tW); tP = target(cv.width, cv.height, true); tW = target(cv.width >> 1, cv.height >> 1, true);
+  sc0 = Math.max(vw / W, vh / H, Math.min(vw / 390, vh / 800, 1.7), .8);
+}
+resize(); addEventListener('resize', () => { resize(); clampCam(); });
+
+/* ------------------------------------------------------------------ world state */
+const TONES = [[.17, .29], [.36, .27], [.66, .28], [1.08, .31], [1.65, .36], [2.25, .40]];
+const PLACES = ['Shoulder', 'Upper back', 'Jawline', 'Cheek', 'Chest', 'Forehead', 'Lower back', 'Temple'];
+let B = [], hairs = [], body = [], strands = [], links = [], drops = [], tone = TONES[1], place = '', patch = 0, over = false;
+let T = 0, slow = 1, slowT = 0, shake = 0, tool = 'fingers';
+const GX = 48, GY = 70, CELL = 20; let mess = new Float32Array(GX * GY);
+let stat, best = store.get('best', { strand: 0, patch: 0, giant: 0 }), sinceGiant = store.get('sinceGiant', 0);
+const cam = { x: W / 2, y: H / 2, z: 1, tx: W / 2, ty: H / 2, tz: 1, vx: 0, vy: 0, kick: 0 };
+const scale = () => sc0 * cam.z;
+function clampCam() { const s = sc0 * cam.tz, hx = vw / s / 2, hy = vh / s / 2, m = 70 / s; cam.tx = hx * 2 >= W ? W / 2 : clamp(cam.tx, hx, W - hx); cam.ty = hy * 2 >= H + m * 3 ? H / 2 : clamp(cam.ty, hy - m, H - hy + m * 1.6); }
+const toWorld = (sx, sy) => ({ x: cam.x + (sx - vw / 2) / scale(), y: cam.y + (sy - vh / 2) / scale() });
+
+/* Spot recipes. Contents come out in order: cream, paste, then a plug if there is one. */
+const cream = v => ({ k: 'cream', v }), paste = (v, r, t0, t1, brk = 0) => ({ k: 'paste', v, r, t0, t1, brk, len: v }), plug = r => ({ k: 'plug', v: 1, r });
+function spot(type, x, y) {
+  const b = { type, x, y, px: x, py: y, ang: rr(-.9, .9), asp: 1.22, seed: rnd(), P: 0, fat: 0, hk: 1, hv: 0, tight: 0, drain: 0, total: 0, done: false, solids: 0, purple: 0, false: 0, hits: 0, sq: 0, qs: 0, qt: 0, len: 0, after: { clear: 4.6, blood: 4.2 }, seep: 0, heads: [], cal: 0 };
+  const hd = (o) => { const h = Object.assign({ x: 0, y: 0, r: 7, white: 1, black: 0, open: 0, ot: 0, tn: 0, str: .7, burst: .7, q: [], strand: null, jit: 0, depth: 0, em: 0 }, o); h.vol0 = h.q.reduce((s, p) => s + vol(p), 0); b.total += h.vol0; b.heads.push(h); return h; };
+  if (type === 'white') { b.R = rr(27, 31); b.H = 13; b.red = 1.25; hd({ r: 7.5, str: .75, burst: .65, q: [cream(9), paste(rr(75, 115), 4.6, .18, .42)] }); }
+  if (type === 'double') { b.R = 34; b.H = 15; b.red = 1.35; b.asp = 1.36; const c = Math.cos(b.ang) * 11, s = Math.sin(b.ang) * 11; hd({ x: -c, y: -s, r: 6, str: .6, burst: .4, q: [paste(70, 4.2, .25, .45)] }); hd({ x: c, y: s, r: 6.6, str: 1, burst: .8, q: [cream(7), paste(90, 4.4, .4, .52, .5)] }); }
+  if (type === 'pressure') { b.R = 41; b.H = 23; b.red = 1.55; b.false = 1; hd({ r: 10, str: 2.1, burst: 1.5, q: [cream(20), paste(rr(120, 160), 6.2, .08, .34), plug(6.5)] }); b.after = { clear: 7, blood: 6 }; }
+  if (type === 'cyst') { b.R = 58; b.H = 21; b.red = 1.05; b.purple = .75; b.asp = 1.16; b.deep = true; b.false = 2; hd({ r: 9.5, white: .04, str: 2.5, burst: 1.25, depth: 1, q: [cream(12), paste(rr(190, 240), 8.2, .30, .62, .12), cream(8)] }); b.after = { clear: 9, blood: 9 }; }
+  if (type === 'black') { b.R = rr(9, 11.5); b.H = 2.4; b.red = .30; b.asp = 1.05; hd({ r: rr(3.2, 4.1), white: 1, black: 1, str: .20, burst: .1, q: [paste(rr(24, 46), rr(2.3, 3.1), 1, .22)] }); b.after = { clear: .5, blood: .12 }; }
+  if (type === 'giant') { b.R = 33; b.H = 9; b.red = .55; b.asp = 1.1; hd({ r: 9.5, white: .9, black: 1, str: 1.7, burst: .35, q: [paste(rr(430, 560), 7.6, 1, .30)] }); b.after = { clear: 5, blood: 3 }; }
+  return b;
+}
+const vol = p => p.k === 'cream' ? p.v * 4 : p.k === 'paste' ? p.v * p.r / 5 : 10;
+const isPore = b => b.type === 'black';
+
+function newPatch(n) {
+  patch = n; over = false; B = []; hairs = []; body = []; strands = []; links = []; drops = []; mess.fill(0); hand.b = null; hand.on = false; hand.s = 0; T = 0;
+  stat = { long: 0, spots: 0, pores: 0, hairs: 0, pads: 1, q: 0, qt: 0, giant: false };
+  pad.fresh();
+  tone = n === 1 ? TONES[1] : pick(TONES); place = n === 1 ? 'Shoulder' : pick(PLACES);
+  const plan = n === 1 ? ['white', 'pressure', 'double'] : n === 2 ? ['white', 'cyst', 'double'] : ['white', 'cyst', 'pressure', pick(['white', 'double', 'white'])];
+  sinceGiant++;
+  if (n > 1 && (sinceGiant >= 3 || rnd() < .22)) { plan.push('giant'); sinceGiant = 0; } store.set('sinceGiant', sinceGiant);
+  const pts = [], free = (x, y, d) => pts.every(p => hyp(p[0] - x, p[1] - y) > d + p[2]);
+  const place1 = (d, m) => { for (let i = 0; i < 900; i++) { const x = rr(m, W - m), y = rr(m + 60, H - m - 90), dd = i > 500 ? d * .6 : d; if (free(x, y, dd)) return [x, y]; } return [rr(m, W - m), rr(m, H - m)]; };
+  plan.forEach((t, i) => { const p = i ? place1(95, 170) : [W / 2, H / 2 - 20]; const b = spot(t, p[0], p[1]); pts.push([p[0], p[1], b.R + 60]); B.push(b); });
+  const c = place1(110, 190), k = n === 1 ? 5 : 6; pts.push([c[0], c[1], 105]);
+  for (let i = 0, g = []; i < k; i++) { let x, y, z = 0; do { const a = rnd() * TAU, r = Math.sqrt(rnd()) * 78; x = c[0] + Math.cos(a) * r; y = c[1] + Math.sin(a) * r; } while (g.some(o => hyp(o[0] - x, o[1] - y) < 34) && z++ < 60); g.push([x, y]); B.push(spot('black', x, y)); }
+  for (let i = 0; i < (n === 1 ? 3 : 4); i++) { const p = place1(62, 120); pts.push([p[0], p[1], 40]); const m = rnd() < .35 ? 2 : 1, a = rr(-2.6, -.5); for (let j = 0; j < m; j++) hairs.push(hair(p[0] + j * 1.6, p[1] + j, a + j * rr(.25, .5))); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tBase.f); gl.viewport(0, 0, W, H); gl.useProgram(PB.p); gl.uniform1f(PB.u.uSeed, rr(1, 60)); gl.disable(gl.BLEND); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  cam.x = cam.tx = B[0].x; cam.y = cam.ty = B[0].y; cam.z = cam.tz = 1; clampCam(); cam.x = cam.tx; cam.y = cam.ty;
+  setTool('fingers'); drawGoals(true); $('end').hidden = true; sayT = 0; $('coach').classList.add('off');
+}
+
+/* ------------------------------------------------------------------ squeezing */
+const hand = { on: false, b: null, ax: 1, ay: 0, w: 40, raw: 0, s: 0, v: 0, t: 0, q: 0, mode: 'hold', off: 0, last: -9, gap: 0, combo: 0, ox: 0, oy: 0, up: 0, warned: 0 };
+const loop = { on: false, x: 0, y: 0, a: 0, p: 0, show: 0, tgt: null };
+const tw = { on: false, x: 0, y: 0, show: 0, h: null, open: 1, a: 0, vx: 0, vy: 0 };
+function press(b, mode) {
+  if (hand.b !== b) { hand.s = 0; hand.v = 0; hand.combo = 0; }
+  hand.b = b; hand.on = true; hand.mode = mode; hand.t = 0; hand.up = 0; b.sq++; b.dry = 0; b.sqFlow = 0;
+  const gap = T - hand.last; hand.last = T;
+  if (gap > .42 && gap < 2.1 && (hand.combo === 0 || Math.abs(gap - hand.gap) < .42 * hand.gap)) { hand.combo = Math.min(5, hand.combo + 1); if (hand.combo === 3 && !b.done) say('Lovely rhythm. It flows faster now.'); }
+  else hand.combo = 0; hand.gap = gap;
+  if (!isPore(b)) { cam.tz = clamp(330 / (b.R * 3.4 * sc0) * Math.min(1, vw / 420), 1, 1.5); cam.tx = b.x; cam.ty = b.y + 22 / sc0; clampCam(); }
+}
+function release() { if (hand.on) { hand.on = false; hand.raw = 0; const b = hand.b; if (b) { b.lastUp = T; b.taps = hand.t < .38 && !b.done ? (b.taps || 0) + 1 : 0; if (b.taps === 3) say('Press and hold a little longer.'); } } }
+function technique(b) { // 0..1 for angle, depth and centring
+  const across = Math.abs(-Math.sin(b.ang) * hand.ax + Math.cos(b.ang) * hand.ay), an = isPore(b) ? .8 : lerp(.35, 1, ss(.25, .86, across));
+  const want = b.deep ? 2.35 : 1.75, w = hand.w / Math.max(b.R, 20), de = isPore(b) ? .9 : Math.exp(-Math.pow((w - want) / (w < want ? .55 : .85), 2)), ce = Math.exp(-Math.pow(hand.off / (b.R * .9 + 6), 2));
+  return { an, de: lerp(.25, 1, de), ce: lerp(.3, 1, ce), q: an * lerp(.25, 1, de) * lerp(.3, 1, ce), wide: w > want };
+}
+function solidsLeft(b) { return b.heads.some(h => h.q.length); }
+const poreOf = (b, h) => ({ x: b.x + h.x, y: b.y + h.y });
+
+function stepSqueeze(dt) {
+  const b = hand.b; if (!b) return;
+  if (hand.on) { hand.t += dt; if (hand.mode === 'hold') hand.raw = Math.min(1.25, .30 + hand.t * 1.9 > 1 ? 1 : .30 + hand.t * 1.9) + hand.push; }
+  const tgt = hand.on ? clamp(hand.raw, 0, 1.25) : 0, k = hand.on ? 190 : 420, d = hand.on ? 25 : 13;
+  hand.v += (k * (tgt - hand.s) - d * hand.v) * dt; hand.s += hand.v * dt;
+  if (!hand.on) { hand.up += dt; if (hand.up > 1.6 && Math.abs(hand.s) < .004) { hand.b = null; } }
+}
+function stepSpot(b, dt) {
+  const act = hand.b === b, s = act ? Math.max(0, hand.s) : 0, te = act ? technique(b) : { q: 0 };
+  const lp = loop.on && loop.tgt && loop.tgt.b === b ? loop.p * loop.tgt.acc : 0;
+  const boost = act ? 1 + .09 * hand.combo : 1;
+  let tgt = s * (.30 + .70 * te.q) * (1 - .78 * b.fat) * boost; tgt = Math.max(tgt, lp * 1.05);
+  b.P += (tgt - b.P) * (1 - Math.exp(-dt * 11));
+  if (s > .4 && hand.on) b.fat = clamp(b.fat + dt * (b.deep ? .42 : .58)); else b.fat = clamp(b.fat - dt * 2.3);
+  if (act && s > .4) { stat.q += te.q * dt; stat.qt += dt; b.qs += te.q * dt; b.qt += dt; }
+  // height spring
+  b.hv += ((1 - b.hk) * 210 - b.hv * 11) * dt; b.hk += b.hv * dt;
+  let tight = 0, flow = 0, wet = .4;
+  for (const h of b.heads) {
+    h.open += (h.ot - h.open) * (1 - Math.exp(-dt * 22));
+    if (!h.ot) {
+      // tension builds first; the biggest spots hold out longest
+      const lead = b.heads.find(o => !o.ot) === h, over1 = b.P - .24;
+      if (over1 > 0 && lead) {
+        h.tn += dt * over1 / .76 / h.str;
+        if (h.depth > 0) { h.depth = Math.max(0, h.depth - dt * over1 * .20); h.white = lerp(1, .04, h.depth); }
+        if (b.false > 0 && h.tn > (b.false === 2 ? .46 : .68)) falseStart(b, h);
+        if (h.tn > .55 && rnd() < dt * 16 * h.tn) buzz(8);
+      } else if (b.P < .2 && T - (b.lastUp || 0) > 1.2) h.tn = Math.max(0, h.tn - dt * .04);
+      tight = Math.max(tight, h.tn * .75 + clamp(b.P) * .35);
+      h.jit = h.tn > .45 ? ss(.45, 1, h.tn) * clamp(b.P * 1.4) : 0;
+      sfx.creak(b.P, h.tn);
+      if (h.tn >= 1) breach(b, h);
+    } else if (h.q.length) {
+      const f = Math.max(0, b.P - .17); h.jit = 0;
+      if (f > 0) { flow += f; wet = h.q[0].k === 'cream' ? 1 : .3; push(b, h, f, dt, lp); }
+      tight = Math.max(tight, clamp(b.P) * .30);
+    }
+  }
+  if (b.done) stepAfter(b, dt);
+  b.tight += (clamp(tight) - b.tight) * (1 - Math.exp(-dt * 14));
+  let left = 0; for (const h of b.heads) for (const p of h.q) left += vol(p); b.drain += (1 - left / b.total - b.drain) * (1 - Math.exp(-dt * 7));
+  // redness settles once a spot is empty
+  if (b.done) b.cal = Math.min(1, b.cal + dt / 38 * (b.P < .1 ? 1 : 0));
+  // blemish shudders as it is about to go
+  const j = Math.max(...b.heads.map(h => h.jit)); const am = RM ? 0 : j * (b.R / 26) * 1.15;
+  b.px = b.x + Math.sin(T * 171 + b.seed * 9) * am; b.py = b.y + Math.sin(T * 143 + b.seed * 30) * am;
+  if (act || lp) { b.flow = flow; oozeNow = Math.max(oozeNow, flow * (b.done ? .5 : 1)); oozeWet = wet; b.sqFlow += flow * dt; }
+}
+let oozeNow = 0, oozeWet = 0;
+
+function falseStart(b, h) {
+  b.false--; h.tn *= .48; b.hv -= 5; if (b.deep) { h.depth = Math.min(h.depth, b.false ? .62 : .22); h.white = lerp(1, .04, h.depth); } sfx.pop(.12); buzz(18, true);
+  const p = poreOf(b, h), a = rr(.3, 2.6); drops.push({ x: p.x + Math.cos(a) * h.r * 1.05, y: p.y + Math.abs(Math.sin(a)) * h.r * 1.05, v: rr(2.2, 2.8), bl: b.deep ? .7 : .1, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T });
+  if (!b.deep) for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.3, 2.2), .3, 60);
+  say(b.deep ? (b.false ? 'False start. It runs deep, so keep working it.' : 'It is coming to a head now.') : 'Not yet. Let go, then squeeze again.');
+}
+function breach(b, h) {
+  h.ot = 1; h.tn = 1; const pw = h.burst; b.hv -= 7 * pw; b.fat *= .4; const p = poreOf(b, h);
+  if (!isPore(b)) { h.white *= .12; }
+  if (h.black) h.black = 0, h.white = 0;
+  sfx.pop(clamp(pw / 1.5)); buzz(pw > 1 ? [35, 25, 60] : pw > .5 ? 38 : 14, true);
+  if (!RM) { shake = Math.max(shake, pw * 5); cam.kick = Math.max(cam.kick, .03 * pw); }
+  if (pw >= .8) { slow = .32; slowT = .10 + .10 * pw; }
+  if (pw > .3) {
+    // a jet that thins, tears and lands in strings
+    const dir = rnd() * TAU, sp = .55, n = Math.round(7 + 11 * pw); let prev = null;
+    for (let i = 0; i < n; i++) {
+      const t = i / n, a = dir + (rnd() - .5) * sp * (1 + t) + (rnd() < .16 ? rr(-1.6, 1.6) : 0), v = lerp(250, 40, Math.pow(t, .7)) * (.55 + .55 * pw) * rr(.75, 1.15), r = lerp(2.2, 5.2, rnd() * rnd() + .35 * (1 - t)) * (.75 + .30 * pw);
+      const o = blob(b, p.x + Math.cos(a) * 2, p.y + Math.sin(a) * 2, r, rr(0, .22), 1); o.air = true; o.z = 2 + t * 3; o.vx = Math.cos(a) * v; o.vy = Math.sin(a) * v; o.vz = lerp(230, 90, t) * (.6 + .4 * pw) * rr(.8, 1.1);
+      if (prev && rnd() < .72) links.push({ a: prev, b: o, r: Math.min(prev.r, o.r) * .62, len: 7, max: rr(26, 60), tone: .1, wet: 1 }); prev = o;
+    }
+    film(p.x, p.y, 17 * pw, 0, .05, .6, .16);
+  }
+  if (b.type === 'pressure') say('There it goes.');
+}
+/* Move contents out of an open head. */
+function push(b, h, f, dt, lp) {
+  const p = h.q[0], at = poreOf(b, h);
+  if (p.k === 'cream') {
+    h.em += f * dt * 30;
+    while (h.em >= 1 && p.v > 0) { h.em--; p.v--; const a = rnd() * TAU, o = blob(b, at.x + Math.cos(a) * 1.5, at.y + Math.sin(a) * 1.5, rr(3.6, 5.6) * (b.R > 38 ? 1.15 : 1), rr(0, .16), 1); o.vx = Math.cos(a) * 22; o.vy = Math.sin(a) * 22 + 6; o.puddle = 1; o.cream = 1; const m = h.lastC; if (m && !m.dead && hyp(m.x - o.x, m.y - o.y) < 16) links.push({ a: m, b: o, r: Math.min(m.r, o.r) * .86, len: 9, max: 24, tone: (m.tone + o.tone) / 2, wet: 1, goo: 1 }); h.lastC = o; }
+    if (p.v <= 0) nextPhase(b, h);
+  } else if (p.k === 'paste') {
+    const L = Math.min(p.v, f * dt * (b.type === 'giant' ? 118 : isPore(b) ? 62 : 84)); p.v -= L;
+    let s = h.strand; if (!s || !s.on) s = h.strand = newStrand(b, h, p); s.feed += L; s.len += L; s.drive = f;
+    const t = 1 - p.v / p.len, seg = s.seg;
+    while (s.feed >= seg) { s.feed -= seg; const tn = p.t0 > .8 ? lerp(1, p.t1, ss(.03, .17, t)) : lerp(p.t0, p.t1, t); addNode(s, at, p.r, clamp(tn + rr(-.05, .05)));
+      if (p.brk && s.n.length > 6 && rnd() < p.brk * .13) { s.on = false; h.strand = null; s.free = T; break; } }
+    if (p.v <= .01) nextPhase(b, h);
+  } else { // plug: fingers can shift it, the loop does it cleanly
+    p.v -= dt * (lp > .2 ? lp * 2.1 : Math.max(0, f - .10) * .62); h.plug = p; if (!p.told && !lp) { p.told = 1; say('A stubborn plug. Use the loop, or go wider and pulse.'); }
+    if (p.v <= 0) { h.plug = null; const o = blob(b, at.x, at.y, p.r, .5, .5); o.air = true; o.z = 3; const a = lp ? loop.a + 2.6 : rnd() * TAU; o.vx = Math.cos(a) * 60; o.vy = Math.sin(a) * 60; o.vz = 120; o.lump = .55; h.white = 0; nextPhase(b, h); }
+  }
+}
+function nextPhase(b, h) {
+  const was = h.q.shift(); h.em = 0;
+  if (h.q.length && h.q[0].k === 'plug') { endStrand(h, false); return; }
+  if (!h.q.length) { if (!solidsLeft(b)) freed(b, h, was); else { endStrand(h, true); b.hv -= 3; sfx.freed(.1); buzz(20, true); } }
+}
+function endStrand(h, thread) {
+  const s = h.strand; if (!s) return; s.on = false; s.free = T; h.strand = null; stat.long = Math.max(stat.long, s.len);
+  const n = s.n[s.n.length - 1]; if (!n) return;
+  if (thread) { const c = poreOf(s.b, h), m = s.n[Math.max(0, s.n.length - 5)]; let dx = m.x - c.x, dy = m.y - c.y; const l = hyp(dx, dy) || 1; dx /= l; dy /= l; const kick = 10 + s.r * 1.9; s.n.forEach((q, i) => { const w = .45 + .55 * i / s.n.length; q.x += dx * .8 * w; q.y += dy * .8 * w; q.kx = dx * kick * w; q.ky = dy * kick * w; });
+    links.push({ a: n, pore: { b: s.b, h }, r: s.r * .42, len: 4, max: 15 + s.r * 3, tone: n.tone, wet: 1, hold: .05 }); }
+}
+/* The last of it comes free: time stretches, the skin sinks and springs back. */
+function freed(b, h, was) {
+  b.done = true; b.doneT = T; const big = clamp(b.R / 45, .15, 1.25);
+  endStrand(h, was.k === 'paste');
+  b.hv -= 13 + 7 * big; if (hand.b === b) hand.v -= 7;
+  sfx.freed(clamp(big)); buzz(isPore(b) ? 22 : [55, 30, 90], true);
+  if (!isPore(b)) { slow = .20; slowT = .30 + .22 * big; if (!RM) { cam.kick = .055 * big; shake = Math.max(shake, 3.5 * big); } b.ring = 0; }
+  else b.ring = 0;
+  b.seep = isPore(b) ? 0 : .55;
+  isPore(b) ? stat.pores++ : stat.spots++; if (b.type === 'giant') { stat.giant = true; best.giant++; }
+  if (!isPore(b)) { const q = b.qt ? b.qs / b.qt : .8; say(b.type === 'giant' ? 'What a strand. That is a rare one.' : q > .8 ? 'Clean release. Textbook technique.' : 'Out it comes.'); }
+  drawGoals();
+}
+/* Empty spots still answer: clear fluid, then a bead of blood, then nothing. */
+function stepAfter(b, dt) {
+  const h = b.heads[b.heads.length - 1], A = b.after;
+  if (b.seep > 0) { b.seep -= dt; const t = .55 - b.seep; if (t > .16) give(b, h, dt * 3.2, t < .38 ? 'clear' : 'blood'); }
+  const f = Math.max(0, b.P - .3);
+  if (f > 0 && T - b.doneT > .5) {
+    if (A.clear > 0) give(b, h, f * dt * 8, 'clear'); else if (A.blood > 0) give(b, h, f * dt * 6, 'blood');
+    else { if (!b.empty) { b.empty = 1; say('That one is empty. Wipe it and leave it be.'); } give(b, h, f * dt * .16, 'blood', 1); }
+    b.sore = clamp((b.sore || 0) + dt * f * .10);
+  }
+}
+function give(b, h, v, k, free) { if (!free) { if (b.after[k] <= 0) return; b.after[k] -= v; } addDrop(b, h, v, k === 'blood' ? 1 : .06); }
+
+/* ------------------------------------------------------------------ paste */
+function blob(b, x, y, r, tn, wet) { const o = { x, y, vx: 0, vy: 0, z: 0, vz: 0, r, asp: 1, ang: 0, flat: .92, tone: tn, wet, seed: rnd(), own: b, air: false, age: 0, lump: .13, sz: 1 }; body.push(o); return o; }
+function crumb(b, x, y, r, tn, sp) { const o = blob(b, x, y, r, tn, .5), a = rnd() * TAU; o.air = true; o.vx = Math.cos(a) * sp * rr(.5, 1.2); o.vy = Math.sin(a) * sp * rr(.5, 1.2); o.vz = rr(60, 120); o.lump = .6; return o; }
+function newStrand(b, h, p) { const c = poreOf(b, h), s = { b, h, n: [], r: p.r, seg: p.r * .46, feed: 0, len: 0, on: true, free: 0, a: rnd() * TAU, w: rnd() * 99, calm: 0 }; strands.push(s); addNode(s, c, p.r * .8, p.t0); return s; }
+function addNode(s, c, r, tn) {
+  const N = s.n, p = N[N.length - 1]; const o = { x: c.x, y: c.y, ox: c.x, oy: c.y, r: r * rr(.90, 1.09), tone: tn, wet: .85, seed: rnd(), kx: 0, ky: 0, own: s.b, st: s };
+  if (p) { let dx = p.x - c.x, dy = p.y - c.y, l = hyp(dx, dy); if (l < .3) { dx = Math.cos(s.a); dy = Math.sin(s.a); l = 1; } p.x = c.x + dx / l * s.seg; p.y = c.y + dy / l * s.seg; p.ox = p.x; p.oy = p.y; } N.push(o);
+}
+function stepStrand(s, dt) {
+  const N = s.n, n = N.length; if (!n) return; const live = s.on;
+  if (!live && s.calm > .8) return;
+  const fr = Math.exp(-dt * (live ? 16 : 9)), c = live ? poreOf(s.b, s.h) : null; let mv = 0;
+  s.a += (Math.sin(T * 1.3 + s.w) + Math.sin(T * 2.9 + s.w * 3)) * dt * 1.6;
+  for (let i = 0; i < n; i++) { const o = N[i]; let vx = (o.x - o.ox) * fr, vy = (o.y - o.oy) * fr; o.ox = o.x; o.oy = o.y; if (o.kx || o.ky) { vx += o.kx * dt; vy += o.ky * dt; const k = Math.exp(-dt * 11); o.kx *= k; o.ky *= k; if (Math.abs(o.kx) + Math.abs(o.ky) < 1) o.kx = o.ky = 0; } o.x += vx; o.y += vy + (live ? 9 : 2) * dt * dt * o.r; keep(o); mv = Math.max(mv, Math.abs(vx) + Math.abs(vy)); o.wet = Math.max(.42, o.wet - dt * .010); }
+  s.calm = mv < .012 ? s.calm + dt : 0;
+  if (live) { const b1 = N[n - 1]; b1.x = b1.ox = c.x; b1.y = b1.oy = c.y; if (n > 2) { const q = N[n - 2], a = s.a, k = Math.min(1, s.drive || 0) * 26 * dt; q.x += Math.cos(a) * k; q.y += Math.sin(a) * k; } }
+  for (let it = 0; it < 6; it++) {
+    for (let i = n - 2; i >= 0; i--) { const a = N[i], b = N[i + 1], rest = live && i === n - 2 ? Math.max(s.feed, s.seg * .15) : s.seg; let dx = a.x - b.x, dy = a.y - b.y, l = hyp(dx, dy) || 1e-3; const w = live && i === n - 2 ? 1 : .5, k = (l - rest) / l; a.x -= dx * k * w; a.y -= dy * k * w; if (w < 1) { b.x += dx * k * .5; b.y += dy * k * .5; } }
+    // resist sharp bends, so it coils instead of crumpling
+    for (const g of [2, 5]) for (let i = 0; i + g < n; i++) { const a = N[i], b = N[i + g], m = s.seg * g * (g === 2 ? .965 : .83); let dx = a.x - b.x, dy = a.y - b.y, l = hyp(dx, dy) || 1e-3; if (l < m) { const k = (l - m) / l * (g === 2 ? .42 : .22), fb = live && i + g === n - 1; a.x -= dx * k * (fb ? 1 : .5); a.y -= dy * k * (fb ? 1 : .5); if (!fb) { b.x += dx * k * .5; b.y += dy * k * .5; } } }
+  }
+  const gap = Math.ceil(2.1 * s.r / s.seg);
+  for (let i = 0; i < n; i++) for (let j = i + gap; j < n; j++) { const a = N[i], b = N[j], m = (a.r + b.r) * .86; let dx = a.x - b.x; if (dx > m || dx < -m) continue; const dy = a.y - b.y; if (dy > m || dy < -m) continue; const l = hyp(dx, dy) || 1e-3; if (l < m) { const k = (m - l) / l * .30, pin = live && j === n - 1; a.x += dx * k * (pin ? 1.6 : 1); a.y += dy * k * (pin ? 1.6 : 1); if (!pin) { b.x -= dx * k; b.y -= dy * k; } } }
+  if (live) for (const o of body) { if (o.own !== s.b || o.air) continue; shove(N, o); }
+  if (live) for (const t of strands) if (t !== s && t.b === s.b) for (const o of t.n) if (shove(N, o)) t.calm = 0;
+}
+function shove(N, o) { let hit = false; for (let i = N.length - 1; i >= 0; i -= 2) { const a = N[i], dx = o.x - a.x, dy = o.y - a.y, m = (a.r + o.r) * .50; if (Math.abs(dx) > m || Math.abs(dy) > m) continue; const l = hyp(dx, dy) || .01; if (l < m) { const k = (m - l) / l * .24; o.x += dx * k; o.y += dy * k; hit = true; } } return hit; }
+const keep = o => { o.x = clamp(o.x, 14, W - 14); o.y = clamp(o.y, 14, H - 14); };
+function stepBody(dt) {
+  for (const o of body) {
+    o.age += dt; keep(o);
+    if (o.air) {
+      o.vz -= 900 * dt; o.z += o.vz * dt; o.x += o.vx * dt; o.y += o.vy * dt; const v = hyp(o.vx, o.vy); o.ang = Math.atan2(o.vy, o.vx); o.asp += (1 + clamp(v / 260) * .9 - o.asp) * .3;
+      if (o.z <= 0) { // splat
+        o.z = 0; o.air = false; o.puddle = .35; const v2 = hyp(o.vx, o.vy); o.asp = 1 + clamp(v2 / 230) * .75; o.flat = lerp(.86, .52, clamp((v2 + Math.abs(o.vz)) / 330) * clamp(o.wet)); o.r *= 1.10; o.lump = Math.max(o.lump, o.wet > .8 ? .2 : .42);
+        o.vx *= .13; o.vy *= .13; sfx.splat(o.r); film(o.x, o.y, o.r * 1.7, .05, 0, .45 * o.wet, 0);
+        if (o.r > 3.4 && rnd() < .45) for (let i = 0; i < 1; i++) { const a = o.ang + rr(-.8, .8), d = o.r * rr(1.5, 2.7), q = blob(o.own, o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, rr(.8, 1.7), o.tone, 1); q.flat = .7; q.asp = 1.35; q.ang = a; }
+      }
+      continue;
+    }
+    if (o.age > 24 && !o.hot) continue;
+    if (o.puddle > 0) { const k = Math.min(o.puddle, dt * .9); o.puddle -= k; o.r *= 1 + .50 * k; o.flat -= .46 * k; }
+    const g = o.wet > .5 ? (o.r - 2.2) * 2.6 * ss(.5, 1, o.wet) : 0, k = Math.exp(-dt * 9); o.vx *= k; o.vy = o.vy * k + g * dt * 4; o.x += o.vx * dt; o.y += o.vy * dt; o.wet = Math.max(.40, o.wet - dt * .022);
+  }
+  // fresh cream crowds itself outward and settles into one mass
+  const L = body.filter(o => !o.air && o.age < 7);
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (a.own !== b.own) continue; const dx = a.x - b.x, dy = a.y - b.y, m = (a.r + b.r) * .52; if (Math.abs(dx) > m || Math.abs(dy) > m) continue; const l = hyp(dx, dy) || .01; if (l < m) { const k = (m - l) / l * .16; a.x += dx * k; a.y += dy * k; b.x -= dx * k; b.y -= dy * k; } }
+  // sticky strings
+  for (let i = links.length - 1; i >= 0; i--) {
+    const k = links[i], a = k.a, b = k.pore ? poreOf(k.pore.b, k.pore.h) : k.b; const dx = b.x - a.x, dy = b.y - a.y, l = hyp(dx, dy); k.l = l;
+    if (k.hold > 0) k.hold -= dt; else if (l > k.max || (k.age = k.goo ? 0 : k.pore || !(k.a.air || k.b.air) ? (k.age || 0) + dt : 0) > (k.pore ? .62 : k.a.air || k.b.air ? 3 : .9)) { if (l > k.len * 1.4 && !k.goo) { const n = 3; for (let j = 1; j <= n; j++) { const t = j / (n + 1), o = blob(k.pore ? k.pore.b : a.own, a.x + dx * t, a.y + dy * t, k.r * .5, k.tone, 1); o.flat = .7; } if (k.pore) sfx.drip(); } links.splice(i, 1); continue; }
+    if (!k.pore && l > k.len) { const f = (l - k.len) * 5 * dt; const ux = dx / l, uy = dy / l; if (a.air) { a.vx += ux * f * 12; a.vy += uy * f * 12; } if (b.air) { b.vx -= ux * f * 12; b.vy -= uy * f * 12; } }
+  }
+}
+/* ------------------------------------------------------------------ fluid */
+function addDrop(b, h, v, bl) {
+  let d = drops.find(o => o.h === h && o.stay); if (!d) { d = { x: b.x + h.x, y: b.y + h.y, v: 0, bl, h, b, stay: true, vy: 0, seed: rnd() * 99, trail: 0 }; drops.push(d); }
+  d.bl = (d.bl * d.v + bl * v) / (d.v + v || 1); d.v += v; d.t = T;
+}
+function stepDrops(dt) {
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]; d.r = 3.1 * Math.sqrt(d.v);
+    if (d.stay && d.r > 5.4) { d.stay = false; d.h = null; d.vy = 2; sfx.drip(); }
+    if (!d.stay) {
+      const want = d.r > 3.0 ? (d.r - 2.6) * 7.5 * (.35 + .65 * ss(-.4, .6, Math.sin(d.y * .19 + d.seed) + .4 * Math.sin(d.y * .47))) : 0; d.vy += (want - d.vy) * (1 - Math.exp(-dt * 6));
+      const st = d.vy * dt; d.y += st; d.x += (Math.sin(d.y * .11 + d.seed) + .6 * Math.sin(d.y * .29 + d.seed * 2)) * st * .30; d.trail += st;
+      if (d.trail > 1.6) { d.trail = 0; film(d.x, d.y - d.r * .5, d.r * .78, 0, d.bl * .10, .34, 0); d.v *= .984; }
+      if (d.r < 1.1) { drops.splice(i, 1); }
+    }
+    if (d.y > H + 20) drops.splice(i, 1);
+  }
+}
+/* ------------------------------------------------------------------ film left on the skin */
+function film(x, y, r, grease, blood, wet, sore, streak, ang, asp) {
+  bFa.add(x, y, r, grease, asp || 1, ang || 0, blood, wet, rnd() * 9, streak ? 1 : 0, sore, 0);
+  if (grease || blood) grid(x, y, r * (asp || 1), (grease + blood) * .8, 1);
+}
+function grid(x, y, r, v, s) { const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), y0 = Math.floor((y - r) / CELL), y1 = Math.floor((y + r) / CELL); for (let j = Math.max(0, y0); j <= Math.min(GY - 1, y1); j++) for (let i = Math.max(0, x0); i <= Math.min(GX - 1, x1); i++) { const d = hyp((i + .5) * CELL - x, (j + .5) * CELL - y); const k = j * GX + i; if (s < 0) mess[k] = Math.max(0, mess[k] - v * ss(1, .25, d / r)); else if (d < r + CELL * .5) mess[k] = Math.min(1, mess[k] + v); } }
+const messy = () => { let s = 0; for (const v of mess) if (v > .13) s++; return s; };
+const debris = () => body.length + strands.reduce((s, t) => s + t.n.length, 0) + hairs.filter(h => h.out).length;
+
+/* ------------------------------------------------------------------ cotton pad */
+const pad = {
+  on: false, x: 0, y: 0, lx: 0, ly: 0, show: 0, load: 0, R: 44, a: 0, v: 0, told: 0, wetIn: 0,
+  c: document.createElement('canvas'), st: document.createElement('canvas'),
+  init() {
+    const S = 256; this.c.width = this.c.height = this.st.width = this.st.height = S; const g = this.c.getContext('2d'), R = 116;
+    const gr = g.createRadialGradient(104, 98, 10, 128, 128, R); gr.addColorStop(0, '#fff'); gr.addColorStop(.72, '#f4f2ee'); gr.addColorStop(.9, '#dfdbd5'); gr.addColorStop(1, '#c4beb7');
+    g.beginPath(); for (let i = 0; i <= 120; i++) { const a = i / 120 * TAU, r = R + rr(-1.6, 1.6); g.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); } g.closePath(); g.fillStyle = gr; g.fill(); g.save(); g.clip();
+    for (let i = 0; i < 2600; i++) { const x = rnd() * S, y = rnd() * S, a = rnd() * TAU, l = rr(3, 11); g.strokeStyle = rnd() < .5 ? 'rgba(255,255,255,.55)' : 'rgba(150,140,130,.10)'; g.lineWidth = rr(.4, 1.1); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rr(-4, 4), y + rr(-4, 4), x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    for (let y = 24; y < S; y += 17) for (let x = 24 + (y / 17 & 1) * 8; x < S; x += 17) { g.fillStyle = 'rgba(120,108,98,.13)'; g.beginPath(); g.arc(x, y, 2.6, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(x + 1, y + 1.2, 1.7, 0, TAU); g.fill(); }
+    g.restore(); g.strokeStyle = 'rgba(140,128,118,.35)'; g.lineWidth = 2; g.beginPath(); g.arc(128, 128, R - 9, 0, TAU); g.stroke();
+  },
+  edge() { const g = this.st.getContext('2d'); g.beginPath(); g.arc(128, 128, 113, 0, TAU); g.clip(); },
+  fresh() { this.load = 0; this.told = 0; this.st.getContext('2d').clearRect(0, 0, 256, 256); dirt(); },
+  stain(wx, wy, r, kind, amt) { // world position on the pad
+    const g = this.st.getContext('2d'), k = 116 / this.R, c = Math.cos(-this.a), s = Math.sin(-this.a), dx = (wx - this.x) * k, dy = (wy - this.y) * k; let x = 128 + dx * c - dy * s, y = 128 + dx * s + dy * c; const d = hyp(x - 128, y - 128); if (d > 98) { x = 128 + (x - 128) / d * 98; y = 128 + (y - 128) / d * 98; }
+    const col = kind === 'blood' ? '176,26,24' : kind === 'dark' ? '92,66,40' : kind === 'clear' ? '226,198,140' : '222,190,96', q = r * k * rr(1.1, 1.8);
+    for (let i = 0; i < 3; i++) { const u = x + rr(-.5, .5) * q, w = y + rr(-.5, .5) * q, z = q * rr(.6, 1.2), gr = g.createRadialGradient(u, w, 0, u, w, z); gr.addColorStop(0, `rgba(${col},${amt})`); gr.addColorStop(.6, `rgba(${col},${amt * .7})`); gr.addColorStop(1, `rgba(${col},0)`); g.fillStyle = gr; g.beginPath(); g.arc(u, w, z, 0, TAU); g.fill(); }
+  }
+};
+function dirt() { $('dirt').style.transform = `scale(${pad.load > .05 ? .45 + .75 * clamp(pad.load) : 0})`; $('dirt').style.background = pad.load > 1 ? '#c8372d' : '#e0bf62'; }
+function wipe(x, y) {
+  pad.x = x; pad.y = y; const dx = x - pad.lx, dy = y - pad.ly, l = hyp(dx, dy); if (l < 1.2) return; pad.lx = x; pad.ly = y; pad.v = Math.min(2, pad.v + l * .05);
+  const a = Math.atan2(dy, dx), R = pad.R, soaked = pad.load > 1, eff = soaked ? .10 : 1 - .45 * pad.load; let got = 0, gotB = 0;
+  const hit = (o) => {
+    const d = hyp(o.x - x, o.y - y); if (d > R + o.r * .3) return false;
+    o.hot = 1; o.age = Math.min(o.age, 5); o.wet = Math.max(o.wet, .5); o.x += dx * .74 + rr(-.3, .3); o.y += dy * .74 + rr(-.3, .3); o.ox = o.x; o.oy = o.y; const r0 = o.r; o.r -= l * .10 * (soaked ? .2 : 1) * (1 + 2.2 / o.r); if (o.flat) o.flat = Math.max(.4, o.flat - l * .01);
+    got += (r0 - Math.max(0, o.r)) * r0; if (rnd() < .5) pad.stain(o.x, o.y, r0 * .8, o.tone > .7 ? 'dark' : 'pus', .30); return o.r < 1.1;
+  };
+  for (let i = body.length - 1; i >= 0; i--) if (!body[i].air && hit(body[i])) { const o = body[i]; o.dead = 1; body.splice(i, 1); }
+  for (let i = strands.length - 1; i >= 0; i--) { const s = strands[i]; if (s.on) continue; let any = 0; for (let j = s.n.length - 1; j >= 0; j--) if (hit(s.n[j])) { s.n[j].dead = 1; // split where it is wiped away
+      const rest = s.n.splice(j); rest.shift(); any = 1; if (rest.length) strands.push({ ...s, n: rest, calm: 0 }); } if (any) s.calm = 0; if (!s.n.length) strands.splice(i, 1); }
+  links = links.filter(k => !k.a.dead && !(k.b && k.b.dead));
+  for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i]; if (hyp(d.x - x, d.y - y) < R) { pad.stain(d.x, d.y, 5 + 5 * Math.sqrt(d.v), d.bl > .4 ? 'blood' : 'clear', .55); gotB += d.v * d.bl; pad.load += d.v * .012; drops.splice(i, 1); } }
+  for (const h of hairs) if (h.out && !h.held && hyp(h.x - x, h.y - y) < R + 6) h.gone = 1; hairs = hairs.filter(h => !h.gone);
+  // lift what is already smeared, then leave a little behind if fresh muck was just picked up
+  const i = clamp(Math.floor(y / CELL), 0, GY - 1) * GX + clamp(Math.floor(x / CELL), 0, GX - 1), m = mess[i]; const n = l * .034 * eff;
+  bFs.add(x, y, R, n * .95, 1, a, n * .85, n * 1.6, rnd() * 9, 0, 0, 0); grid(x, y, R, n * .9, -1);
+  if (m > .1) { pad.load += l * m * .0011; if (rnd() < .3) pad.stain(x + rr(-16, 16), y + rr(-16, 16), 7, m > .3 && rnd() < .3 ? 'blood' : 'pus', .13); }
+  pad.load += got * .00030 + gotB * .01; film(x, y, R * .8, 0, 0, 0, .006 * l * .3);
+  if (got > .3 || soaked && m > .05) { const g = clamp(got * .012 + (soaked ? .05 : 0), .02, .20); film(x + dx * .4, y + dy * .4, R * .74, g, 0, .10, 0, 1, a, 1.15); }
+  if (gotB > .2) film(x + dx, y + dy, R * .7, 0, clamp(gotB * .10, .05, .24), .2, 0, 1, a, 1.2);
+  dirt(); if (pad.load > 1 && !pad.told) { pad.told = 1; say('This pad is soaked and only smears. Tap Pad for a fresh one.'); }
+}
+
+/* ------------------------------------------------------------------ hairs */
+function hair(x, y, a) { return { x, y, a, L: rr(44, 72), c: rr(-.5, .5), w: rr(1.5, 2.1), rx: x, ry: y, g: 0, held: false, out: false, tug: 0, str: rr(.30, .5), pts: null, tent: 0, fa: a, hx: 0, hy: 0, root: rr(9, 13) }; }
+function hairAt(h, t, L = h.L) { const n = 10; let x = 0, y = 0; const d = L * t / n; for (let i = 0; i < n; i++) { const a = h.fa + h.c * (i + .5) / n * t; x += Math.cos(a) * d; y += Math.sin(a) * d; } return [h.x + x, h.y + y]; }
+function grab(x, y) {
+  let bh = null, bd = 16 / Math.min(1.2, scale()) + 8, bt = 0;
+  for (const h of hairs) if (!h.out) for (let t = .12; t <= 1; t += .08) { const p = hairAt(h, t), d = hyp(p[0] - x, p[1] - y); if (d < bd) { bd = d; bh = h; bt = t; } }
+  if (bh) { bh.held = true; bh.g = clamp(bt, .3, .92); tw.h = bh; sfx.steel(); buzz(10, true); } return !!bh;
+}
+function stepHairs(dt) {
+  for (const h of hairs) {
+    if (h.out) { if (!h.held && h.fall > 0) { h.fall -= dt; h.y += 22 * dt; h.x += Math.sin(T * 5) * 4 * dt; } h.tent *= Math.exp(-dt * 10); continue; }
+    if (h.held) {
+      const Lg = h.L * h.g, dx = tw.x - h.rx, dy = tw.y - h.ry, d = hyp(dx, dy), ex = d - Lg; h.tent = clamp(ex, 0, 26);
+      if (ex > 0) { h.tug += dt * clamp(ex / 16, 0, 1.6) / h.str * (.55 + .45 * Math.max(0, Math.cos(Math.atan2(dy, dx) - h.a))); if (rnd() < dt * 26) sfx.creak(.35 + h.tug * .3, h.tug); if (h.tug > .5 && rnd() < dt * 14) buzz(6); }
+      else h.tug = Math.max(0, h.tug - dt * .6);
+      const u = d || 1, k = h.tent * .34; h.x = h.rx + dx / u * k; h.y = h.ry + dy / u * k;
+      if (h.tug >= 1) { h.out = true; h.held = false; h.fall = 0; stat.hairs++; sfx.pluck(); buzz(32, true); if (!RM) shake = 1.6; h.oa = Math.atan2(dy, dx); h.x = tw.x - Math.cos(h.oa) * Lg; h.y = tw.y - Math.sin(h.oa) * Lg; h.carry = true; h.fa = h.oa; h.c *= .6;
+        film(h.rx, h.ry, 9, 0, .02, 0, .5); film(h.rx, h.ry, 2.2, 0, .85, .3, 0); film(h.rx, h.ry, 1.5, 0, .7, .2, 0); h.dot = 1; drawGoals(); say(stat.hairs === 1 ? 'Root and all.' : ''); }
+    } else { h.tent *= Math.exp(-dt * 14); h.x += (h.rx - h.x) * .2; h.y += (h.ry - h.y) * .2; h.tug = Math.max(0, h.tug - dt); }
+  }
+}
+function letGo() { const h = tw.h; if (h) { h.held = false; if (h.out) { h.carry = false; h.fall = .35; } } tw.h = null; }
+
+/* ------------------------------------------------------------------ loop tool */
+function loopTarget() {
+  loop.tgt = null; if (!loop.on) return; let bd = 1e9;
+  for (const b of B) for (const h of b.heads) { const c = poreOf(b, h), d = hyp(c.x - loop.x, c.y - loop.y), lim = isPore(b) ? 13 : h.r + 9; const use = isPore(b) || b.type === 'giant' ? h.q.length : h.ot && h.q.length || b.done; if (use && d < lim && d < bd) { bd = d; loop.tgt = { b, h, acc: Math.exp(-Math.pow(d / 9.5, 2)) }; } }
+}
+
+/* ------------------------------------------------------------------ simulation step */
+function step(dt) {
+  T += dt; oozeNow = 0; stepSqueeze(dt);
+  if (tool === 'loop') { loop.p += ((loop.on ? 1 : 0) - loop.p) * (1 - Math.exp(-dt * 9)); loopTarget(); } else { loop.on = false; loop.p *= .8; loop.tgt = null; }
+  for (const b of B) stepSpot(b, dt);
+  for (const s of strands) stepStrand(s, dt); strands = strands.filter(s => s.n.length);
+  stepBody(dt); stepDrops(dt); stepHairs(dt); pad.v *= Math.exp(-dt * 9);
+}
+let coachIdle = 0;
+function advise(dt) { // speak up about technique, sparingly
+  const b = hand.b; if (!b || !hand.on || b.done || hand.t < .45) return; hand.warned -= dt; if (hand.warned > 0) return; const t = technique(b), n = b.heads.find(h => h.q.length);
+  let m = '';
+  if (b.fat > .82) m = 'Ease off. Let it refill, then go again.';
+  else if (!isPore(b) && t.an < .6) m = 'Pinch across the long side for more pressure.';
+  else if (t.de < .55) m = t.wide ? 'A little closer in.' : b.deep ? 'It sits deep. Start your press wider.' : 'Start a little wider.';
+  else if (t.ce < .6) m = 'Keep it centred between your fingers.';
+  else if (n && !n.ot && n.tn > .72) m = 'Hold it, it is about to go.';
+  if (m) { say(m); hand.warned = 2.6; }
+}
+function frame(real) {
+  if (slowT > 0) { slowT -= real; } else slow += (1 - slow) * (1 - Math.exp(-real * 6));
+  let d = Math.min(real, .05) * slow; const h = 1 / 100, n = Math.max(1, Math.ceil(d / h)); for (let i = 0; i < n; i++) step(d / n);
+  sfx.ooze(oozeNow, oozeWet, real); sfx.wipe(pad.on ? pad.v * .5 : 0); advise(real);
+  shake *= Math.exp(-real * 9); cam.kick *= Math.exp(-real * 5);
+  if (pan.on || Math.abs(cam.vx) + Math.abs(cam.vy) > 2) { if (!pan.on) { cam.tx += cam.vx * real; cam.ty += cam.vy * real; const k = Math.exp(-real * 4.5); cam.vx *= k; cam.vy *= k; } clampCam(); cam.x = cam.tx; cam.y = cam.ty; }
+  if (pad.on || tw.on) edge(real);
+  const e = 1 - Math.exp(-real * 5.2); cam.x += (cam.tx - cam.x) * e; cam.y += (cam.ty - cam.y) * e; cam.z += (cam.tz * (1 + cam.kick) - cam.z) * (1 - Math.exp(-real * 7));
+  for (const b of B) if (b.ring !== undefined && b.ring < 1) b.ring += real * 1.5;
+  loop.show += ((tool === 'loop' && loop.on ? 1 : 0) - loop.show) * (1 - Math.exp(-real * 16)); pad.show += ((pad.on ? 1 : 0) - pad.show) * (1 - Math.exp(-real * 16)); tw.show += ((tw.on ? 1 : 0) - tw.show) * (1 - Math.exp(-real * 16)); tw.open += ((tw.h ? .12 : 1) - tw.open) * (1 - Math.exp(-real * 22));
+  filmT += real; checkT -= real; if (checkT < 0) { checkT = .4; drawGoals(); }
+  if (sayT > 0 && (sayT -= real) <= 0) $('coach').classList.add('off');
+}
+let filmT = 0, checkT = 0, sayT = 0;
+function edge(dt) { if (!lastPt) return; const m = 58, v = 260 / scale() * dt; let x = 0, y = 0; if (lastPt.x < m) x = -1; if (lastPt.x > vw - m) x = 1; if (lastPt.y < m + 50) y = -1; if (lastPt.y > vh - 150) y = 1; if (x || y) { const a = cam.tx, b = cam.ty; cam.tx += x * v; cam.ty += y * v; clampCam(); cam.x += cam.tx - a; cam.y += cam.ty - b; } }
+
+/* ------------------------------------------------------------------ drawing */
+const u4 = n => new Float32Array(n * 4), UB0 = u4(14), UB1 = u4(14), UB2 = u4(14), UH0 = u4(16), UH1 = u4(16), UF = u4(2), UD = u4(1);
+let fw = null; // forward skin displacement, so everything on the skin rides with it
+function hands() {
+  const b = hand.b; UF.fill(0); UD.fill(0); fw = null; if (!b || Math.abs(hand.s) < .003) { return [1, 0, 0, 1]; }
+  const s = hand.s, R = b.R, w = hand.w, cl = w * (1 - .33 * clamp(s, -.5, 1.3)), sg = Math.max(R * .74, 17) + w * .10, mx = b.x + hand.ox, my = b.y + hand.oy;
+  const D = clamp((w - cl) * .64, -sg * .4, sg * .8), dent = Math.max(0, s) * (5 + R * .14);
+  for (let i = 0; i < 2; i++) { const g = i ? -1 : 1; UF.set([mx + hand.ax * cl * g, my + hand.ay * cl * g, dent, sg], i * 4); UD.set([-hand.ax * D * g, -hand.ay * D * g], i * 2); }
+  fw = { f: UF, d: UD }; return [hand.ax, hand.ay, clamp(Math.max(0, s) - .12) * 1.05 * (isPore(b) ? .55 : 1), cl];
+}
+function D(x, y) { if (!fw) return [0, 0]; let a = 0, b = 0; for (let i = 0; i < 2; i++) { const ex = x - UF[i * 4], ey = y - UF[i * 4 + 1], g = Math.exp(-(ex * ex + ey * ey) / (2 * UF[i * 4 + 3] ** 2)); a += UD[i * 2] * g; b += UD[i * 2 + 1] * g; } return [a, b]; }
+function mapFwd(x, y) { if (!fw) return [x, y]; let d = D(x, y); for (let i = 0; i < 3; i++) d = D(x + d[0], y + d[1]); return [x + d[0], y + d[1]]; }
+function build(sx, sy) {
+  bP.n = bW.n = 0; const hx = vw / scale() / 2 + 40, hy = vh / scale() / 2 + 40, vis = (x, y) => Math.abs(x - cam.x) < hx && Math.abs(y - cam.y) < hy;
+  const put = (x, y, r, h, asp, ang, tn, wet, sd, lump, soft = 0) => bP.add(x, y, r, Math.min(h, 13), asp, ang, tn, wet, sd, lump, soft, 0);
+  for (const s of strands) for (let i = 0; i < s.n.length; i++) { const o = s.n[i]; if (!vis(o.x, o.y)) continue; const p = mapFwd(o.x, o.y), t = Math.min(1, .72 + i * .10, s.on ? 1 : .62 + (s.n.length - 1 - i) * .12); put(p[0], p[1], o.r * t, o.r * t, 1, 0, o.tone, o.wet, o.seed, .30); }
+  for (const o of body) { if (!vis(o.x, o.y)) continue; const p = o.air ? [o.x, o.y] : mapFwd(o.x, o.y), k = 1 + o.z * .010; const sf = o.cream ? 1 - clamp(o.puddle || 0) : 0; put(p[0], p[1] - o.z * .32, o.r * k * (1 + .42 * sf), o.r * k * o.flat * (1 + .35 * sf), o.asp, o.ang, o.tone, o.wet, o.seed, o.lump, sf); if (o.z > .5) bW.add(p[0] + o.z * .50, p[1] + o.z * .58, o.r * 1.5 + o.z * .06, 0, o.asp, o.ang, 0, 0, 0, 0, 0, clamp(1.2 - o.z * .008, .3, 1)); }
+  for (const k of links) { const a = mapFwd(k.a.x, k.a.y), pb = k.pore ? poreOf(k.pore.b, k.pore.h) : k.b, b = mapFwd(pb.x, pb.y); if (!vis(a[0], a[1])) continue; const za = (k.a.z || 0) * .32, zb = (pb.z || 0) * .32, l = hyp(a[0] - b[0], a[1] - b[1]), st = clamp(k.len / Math.max(l, k.len), .22, 1), n = Math.min(40, Math.ceil(l / 1.1)); for (let i = 1; i < n; i++) { const t = i / n, m = 4 * t * (1 - t), r = (k.goo ? Math.min(k.a.r, k.b.r) * 1.15 : k.r) * lerp(1, st, .35 + .65 * m), fl = k.goo ? (k.a.flat + k.b.flat) / 2 : 1; put(lerp(a[0], b[0], t), lerp(a[1] - za, b[1] - zb, t) + m * 1.2, r, r * fl, 1, 0, k.tone, k.wet, i * .17, .15, k.goo ? 1 : 0); } }
+  for (const b of B) for (const h of b.heads) if (h.plug || h.ot && h.q.length && h.q[0].k === 'plug') { const c = poreOf(b, h), p = mapFwd(c.x, c.y), k = h.q[0], wb = clamp(b.P) * 1.2; put(p[0] + Math.sin(T * 47) * wb * .5, p[1] + Math.sin(T * 39) * wb * .5, k.r * lerp(1.08, .86, k.v), k.r * lerp(1, .55, k.v) * (1 + wb * .1), 1, 0, .46, .5, b.seed, .5); }
+  for (const d of drops) { if (!vis(d.x, d.y)) continue; const p = mapFwd(d.x, d.y), r = d.r * 1.72; bW.add(p[0], p[1], r, d.r, 1, 0, d.bl, 0, 0, 0, 0, 0); if (!d.stay) bW.add(p[0] - .4, p[1] - d.r * .9, r * .74, d.r * .7, 1, 0, d.bl, 0, 0, 0, 0, 0); }
+}
+function drawFilm() {
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.viewport(0, 0, tFilm.w, tFilm.h); const uv = [W / 2, H / 2, 2 / W, 2 / H];
+  gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT); if (bFs.n) { bFs.draw(PF, uv); bFs.n = 0; }
+  if (filmT > .28) { // wetness dries, irritation calms
+    const k = Math.min(3, Math.floor(filmT / .14)); filmT = 0; gl.useProgram(PC.p); const e = over ? k * 5 / 255 : 0; gl.uniform4f(PC.u.uC, e, e, k * 1.6 / 255, k * 1.01 / 255); gl.colorMask(over, over, true, true); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.colorMask(true, true, true, true);
+  }
+  gl.blendEquation(gl.FUNC_ADD); if (bFa.n) { bFa.draw(PF, uv); bFa.n = 0; }
+}
+function draw() {
+  const ax = hands(); build(); drawFilm(); const s = scale(), jx = shake > .05 ? Math.sin(T * 210) * shake / s : 0, jy = shake > .05 ? Math.sin(T * 173 + 1) * shake / s : 0, X = cam.x + jx, Y = cam.y + jy, uv = [X, Y, 2 * s / vw, -2 * s / vh];
+  for (const [t, b, p] of [[tP, bP, PP], [tW, bW, PW]]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, t.w, t.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); b.draw(p, uv); }
+  gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height);
+  let n = 0, m = 0; const hx = vw / s / 2, hy = vh / s / 2;
+  const L = B.filter(b => Math.abs(b.x - X) < hx + b.R * 3 && Math.abs(b.y - Y) < hy + b.R * 3).sort((a, b) => (hand.b === b) - (hand.b === a));
+  for (const b of L) {
+    if (n >= 14) break; const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, hh = b.H * lerp(1, b.done ? .20 : .34, dr) * b.hk * (1 + .55 * act * (1 - dr) + .42 * b.tight);
+    UB0.set([b.px, b.py, b.R * (1 + .05 * b.tight), hh], n * 4); UB1.set([b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .16 + (b.sore || 0) * .5, b.tight * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], n * 4); UB2.set([Math.cos(b.ang), Math.sin(b.ang), b.asp, 0], n * 4); n++;
+    for (const h of b.heads) { if (m >= 16) break; const j = h.jit * 1.1; UH0.set([b.px + h.x + Math.sin(T * 199) * j, b.py + h.y + Math.sin(T * 163) * j, h.r * (h.ot ? lerp(.84, .55, b.cal) : 1 + .42 * h.tn), h.white], m * 4); UH1.set([h.open * lerp(1, .42, b.cal) * (h.q.length ? .8 : 1), h.black, h.ot ? 0 : (h.black ? .7 : 1.6 + 5.2 * h.tn) * (1 - h.depth * .8), h.tn], m * 4); m++; }
+  }
+  const u = PM.u; gl.useProgram(PM.p); [tDet, tBase, tP, tW, tFilm].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.t); }); gl.activeTexture(gl.TEXTURE0);
+  ['tDet', 'tBase', 'tP', 'tW', 'tFilm'].forEach((k, i) => gl.uniform1i(u[k], i));
+  gl.uniform2f(u.uRes, cv.width, cv.height); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uCam, X, Y); gl.uniform2f(u.uWorld, W, H); gl.uniform2f(u.uTone, tone[0], tone[1]); gl.uniform1f(u.uSc, s); gl.uniform1f(u.uT, T % 10);
+  gl.uniform1i(u.uN, n); gl.uniform1i(u.uHn, m); gl.uniform4fv(u.uB0, UB0); gl.uniform4fv(u.uB1, UB1); gl.uniform4fv(u.uB2, UB2); gl.uniform4fv(u.uH0, UH0); gl.uniform4fv(u.uH1, UH1); gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD);
+  gl.uniform4f(u.uAx, ...ax); gl.uniform4f(u.uFc, hand.b ? hand.b.x + hand.ox * .5 : 0, hand.b ? hand.b.y + hand.oy * .5 : 0, hand.b ? Math.max(hand.b.R, 17) : 0, 0);
+  gl.uniform4f(u.uRing, loop.x, loop.y, 8.5, loop.p * (tool === 'loop' ? 1 : 0));
+  const h = tw.h && !tw.h.out ? tw.h : hairs.find(q => q.tent > .3); if (h) { const k = h.tent * .34, d = hyp(h.x - h.rx, h.y - h.ry) || 1; gl.uniform4f(u.uTent, h.out ? h.rx : h.x, h.out ? h.ry : h.y, h.tent * .42, 0); gl.uniform2f(u.uTentD, h.out ? 0 : (h.x - h.rx) / d * k * .9, h.out ? 0 : (h.y - h.ry) / d * k * .9); } else { gl.uniform4f(u.uTent, -999, -999, 0, 0); gl.uniform2f(u.uTentD, 0, 0); }
+  gl.drawArrays(gl.TRIANGLES, 0, 3); overlay(X, Y, s);
+}
+function ribbon(P, w0, w1, col) { // tapered smooth stroke
+  cx.fillStyle = col; cx.beginPath(); const n = P.length, L = [], R = []; for (let i = 0; i < n; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = hyp(dx, dy) || 1, w = lerp(w0, w1, Math.pow(i / (n - 1), 1.6)) / 2; L.push([P[i][0] - dy / l * w, P[i][1] + dx / l * w]); R.push([P[i][0] + dy / l * w, P[i][1] - dx / l * w]); }
+  cx.moveTo(...L[0]); for (let i = 1; i < n; i++) cx.lineTo(...L[i]); for (let i = n - 1; i >= 0; i--) cx.lineTo(...R[i]); cx.closePath(); cx.fill();
+}
+function hairPath(h) {
+  const P = [], n = 22;
+  if (h.held && !h.out) { // smooth bow between root and tweezers, free tip beyond
+    const Lg = h.L * h.g, dx = tw.x - h.x, dy = tw.y - h.y, d = hyp(dx, dy), sl = Math.max(0, Lg * Lg - d * d), k = Math.sqrt(sl) * .62, u = d || 1, sgn = (Math.cos(h.a) * dy - Math.sin(h.a) * dx) > 0 ? -1 : 1, nx = -dy / u * sgn, ny = dx / u * sgn;
+    const c1 = [h.x + Math.cos(h.a) * Lg * .34 + nx * k * .5, h.y + Math.sin(h.a) * Lg * .34 + ny * k * .5], c2 = [tw.x - dx * .22 + nx * k, tw.y - dy * .22 + ny * k];
+    for (let i = 0; i <= n; i++) { const t = i / n, m = 1 - t; P.push([m * m * m * h.x + 3 * m * m * t * c1[0] + 3 * m * t * t * c2[0] + t * t * t * tw.x, m * m * m * h.y + 3 * m * m * t * c1[1] + 3 * m * t * t * c2[1] + t * t * t * tw.y]); }
+    const e = P[n], f = P[n - 1]; let a = Math.atan2(e[1] - f[1], e[0] - f[0]); let x = e[0], y = e[1]; const r = h.L - Lg; for (let i = 1; i <= 7; i++) { a += h.c * .10; x += Math.cos(a) * r / 7; y += Math.sin(a) * r / 7; P.push([x, y]); } return P;
+  }
+  for (let i = 0; i <= n; i++) P.push(hairAt(h, i / n)); return P;
+}
+function overlay(X, Y, s) {
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, vw, vh); cx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (vw / 2 - X * s), dpr * (vh / 2 - Y * s)); cx.lineCap = 'round'; cx.lineJoin = 'round';
+  for (const h of hairs) {
+    if (h.carry && tw.h === h) { h.x = tw.x - Math.cos(h.oa) * h.L * h.g; h.y = tw.y - Math.sin(h.oa) * h.L * h.g; }
+    let P = hairPath(h); if (!h.out && fw) P = P.map(p => mapFwd(p[0], p[1])); const lift = h.out ? (h.carry ? 14 : 2) : 1;
+    for (const [o, w] of [[.10, 2.6], [.15, 1.2]]) ribbon(P.map((p, i) => [p[0] + lift * .5 + i * (h.out ? 0 : .30), p[1] + lift * .6 + i * (h.out ? 0 : .36)]), h.w * w, .6 * w, `rgba(70,22,12,${o})`);
+    ribbon(P, h.w, .35, tone[0] > 1 ? '#17100d' : '#2c1b13'); ribbon(P.map(p => [p[0] - .25, p[1] - .28]), h.w * .30, .1, 'rgba(255,225,195,.34)');
+    if (h.out) { const a = P[0], b = P[1], t = Math.atan2(a[1] - b[1], a[0] - b[0]), Q = []; for (let i = 0; i <= 8; i++) Q.push([a[0] + Math.cos(t) * h.root * i / 8, a[1] + Math.sin(t) * h.root * i / 8]); ribbon(Q, h.w * 1.15, h.w * 1.5, 'rgba(246,236,216,.92)'); const e = Q[8]; cx.fillStyle = '#f7eedb'; cx.beginPath(); cx.ellipse(e[0], e[1], 2.6, 1.7, t, 0, TAU); cx.fill(); cx.fillStyle = 'rgba(70,40,28,.55)'; cx.beginPath(); cx.arc(e[0] + Math.cos(t) * .6, e[1] + Math.sin(t) * .6, .7, 0, TAU); cx.fill(); }
+  }
+  // where the fingertips bear down
+  const b = hand.b; if (guides && b && hand.on && hand.s > .05) { const q = technique(b).q, c = q > .72 ? '255,255,255' : '255,236,190'; for (let i = 0; i < 2; i++) { const g = i ? -1 : 1, r = UF[3] * .74, a = Math.atan2(-hand.ay * g, -hand.ax * g); cx.strokeStyle = `rgba(${c},${(.20 + .45 * q) * clamp(hand.s * 1.5)})`; cx.lineWidth = (1.4 + 1.6 * q) / s; cx.beginPath(); cx.arc(UF[i * 4], UF[i * 4 + 1], r, a - .75, a + .75); cx.stroke(); } }
+  for (const o of B) if (o.ring !== undefined && o.ring < 1) { const t = o.ring; cx.strokeStyle = `rgba(255,255,255,${.55 * (1 - t) * (1 - t)})`; cx.lineWidth = 3.2 * (1 - t) + .3; cx.beginPath(); cx.arc(o.x, o.y, o.R * (1 + 1.5 * (1 - Math.pow(1 - t, 3))), 0, TAU); cx.stroke(); }
+  if (loop.show > .01) { cx.globalAlpha = loop.show; const ln = 210, a = loop.a, dx = Math.cos(a), dy = Math.sin(a), r = 9.5, lift = 5 * (1 - loop.p) + 1.5; const P = (ox, oy, w, c) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.ellipse(loop.x + ox, loop.y + oy, r, r * .94, a, 0, TAU); cx.stroke(); cx.beginPath(); cx.moveTo(loop.x + dx * r + ox, loop.y + dy * r + oy); cx.lineTo(loop.x + dx * ln + ox * 5, loop.y + dy * ln + oy * 5); cx.stroke(); }; P(lift * .8, lift, 4.6, 'rgba(60,16,8,.10)'); P(lift * .8, lift, 2.8, 'rgba(60,16,8,.18)'); P(0, 0, 3.2, '#4d585e'); P(-.2, -.2, 2.3, '#94a2a9'); P(-.55, -.6, .9, '#f4f9fb'); cx.lineWidth = 7; cx.strokeStyle = '#6d7b82'; cx.beginPath(); cx.moveTo(loop.x + dx * 74, loop.y + dy * 74); cx.lineTo(loop.x + dx * ln, loop.y + dy * ln); cx.stroke(); cx.lineWidth = 2; cx.strokeStyle = 'rgba(255,255,255,.7)'; cx.beginPath(); cx.moveTo(loop.x + dx * 76 - 1.6, loop.y + dy * 76 - 1.6); cx.lineTo(loop.x + dx * ln - 1.6, loop.y + dy * ln - 1.6); cx.stroke(); cx.globalAlpha = 1; }
+  if (tw.show > .01) { cx.globalAlpha = tw.show; const a = tw.a, L = 230, arm = (sd, ox, oy, al) => { cx.save(); cx.translate(tw.x + ox, tw.y + oy); cx.rotate(a + sd * tw.open * .052); const o = sd * tw.open * 2.2; const sh = (w, c, k = 0) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.moveTo(1, o + k * .3); cx.bezierCurveTo(34, o + sd * 1.5 + k, 90, o + sd * 13 + k, L, sd * 3 + k); cx.stroke(); }; if (al) { sh(6, 'rgba(60,16,8,.09)'); sh(3.6, 'rgba(60,16,8,.15)'); } else { sh(5.2, '#465158'); sh(4, sd > 0 ? '#8b99a1' : '#a9b6bc'); sh(1.1, '#f3f8fa', -1.1); } cx.restore(); }; for (const d of [-1, 1]) arm(d, 6, 8, 1); for (const d of [-1, 1]) arm(d, 0, 0, 0); cx.globalAlpha = 1; }
+  if (pad.show > .01) { const R = pad.R * 1.10; cx.globalAlpha = pad.show; for (const [k, o] of [[1.10, .07], [1.05, .10], [1, .12]]) { cx.fillStyle = `rgba(60,16,8,${o})`; cx.beginPath(); cx.arc(pad.x + 3.2, pad.y + 4.4, pad.R * k, 0, TAU); cx.fill(); } cx.save(); cx.translate(pad.x, pad.y); cx.rotate(pad.a); cx.drawImage(pad.c, -R, -R, R * 2, R * 2); cx.globalCompositeOperation = 'multiply'; cx.drawImage(pad.st, -R, -R, R * 2, R * 2); cx.restore(); cx.globalAlpha = 1; }
+}
+
+/* ------------------------------------------------------------------ input */
+const pts = new Map(), pan = { on: false, x: 0, y: 0, t: 0 }; let lastPt = null, guides = store.get('guides', true);
+const nearSpot = (p, k = 3.0) => { let r = null, bd = 1e9; for (const b of B) { const d = hyp(b.x - p.x, b.y - p.y), lim = isPore(b) ? 24 : b.R * k, w = d / lim * (b.done ? 1.7 : 1); if (d < lim && w < bd) { bd = w; r = b; } } return r; };
+function aim(b, p) { const dx = p.x - b.x, dy = p.y - b.y, d = hyp(dx, dy); if (d > b.R * .45) { hand.ax = dx / d; hand.ay = dy / d; hand.w = clamp(d, Math.max(17, b.R * 1.15), b.R * 3.1); } else { if (hand.b !== b) { hand.ax = -Math.sin(b.ang + .5); hand.ay = Math.cos(b.ang + .5); } hand.w = Math.max(24, b.R * 1.75); } if (isPore(b)) hand.w = clamp(hand.w, 18, 26); hand.off = 0; hand.ox = hand.oy = 0; }
+function startPan(x, y) { pan.on = true; pan.x = x; pan.y = y; pan.t = performance.now(); cam.vx = cam.vy = 0; cam.tx = cam.x; cam.ty = cam.y; cam.tz = 1; }
+function movePan(x, y) { const s = scale(), dx = (pan.x - x) / s, dy = (pan.y - y) / s, t = performance.now(), dt = Math.max(8, t - pan.t) / 1000; cam.tx += dx; cam.ty += dy; clampCam(); cam.vx = lerp(cam.vx, dx / dt, .35); cam.vy = lerp(cam.vy, dy / dt, .35); pan.x = x; pan.y = y; pan.t = t; }
+const mid = () => { const a = [...pts.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: hyp(a[0].x - a[1].x, a[0].y - a[1].y), a }; };
+function pinch(start) {
+  const m = mid(), A = toWorld(m.a[0].x, m.a[0].y), Z = toWorld(m.a[1].x, m.a[1].y), b = hand.b, dx = A.x - Z.x, dy = A.y - Z.y, d = hyp(dx, dy) || 1; hand.ax = dx / d; hand.ay = dy / d;
+  if (start) { hand.d0 = m.d; hand.w = clamp(d / 2, b.R * 1.1, b.R * 3.1); hand.peak = m.d; } hand.peak = Math.max(hand.peak, m.d);
+  hand.ox = clamp((A.x + Z.x) / 2 - b.x, -b.R, b.R) * .6; hand.oy = clamp((A.y + Z.y) / 2 - b.y, -b.R, b.R) * .6; hand.off = hyp(hand.ox, hand.oy) / .6;
+  const c = (hand.peak - m.d) / (hand.peak * .36); hand.raw = clamp(.18 + c * 1.05, 0, 1.25);
+}
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault(); sfx.start(); try { cv.setPointerCapture(e.pointerId); } catch { } pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); lastPt = pts.get(e.pointerId); const p = toWorld(e.clientX, e.clientY), touch = e.pointerType === 'touch';
+  if (pts.size === 2) {
+    const m = mid(), c = toWorld(m.x, m.y);
+    if (tool === 'fingers') { const b = hand.on ? hand.b : nearSpot(c, 1.6); if (b && hyp(b.x - c.x, b.y - c.y) < Math.max(30, b.R * 2)) { if (!hand.on) press(b, 'pinch'); hand.mode = 'pinch'; hand.push = 0; pinch(true); pan.on = false; return; } }
+    release(); loop.on = pad.on = tw.on = false; letGo(); startPan(m.x, m.y); pan.two = true; return;
+  }
+  if (pts.size > 2) return; pan.two = false;
+  if (tool === 'fingers') {
+    const b = nearSpot(p); if (b) { aim(b, p); hand.push = 0; press(b, 'hold'); return; }
+    if (hairs.some(h => !h.out && hyp(h.x - p.x, h.y - p.y) < 40)) say('Hairs need the tweezers.');
+  } else if (tool === 'loop') {
+    const y = p.y - (touch ? 58 / scale() : 0); if (nearSpot({ x: p.x, y }, 1.8) || nearSpot(p, 1.8) || B.some(b => isPore(b) && hyp(b.x - p.x, b.y - y) < 75)) { loop.on = true; loop.x = p.x; loop.y = y; loop.a = .95; loop.lift = touch ? 58 : 0; sfx.steel(); return; }
+  } else if (tool === 'tweezers') {
+    const o = touch ? 34 / scale() : 0; if (hairs.some(h => !h.out && hyp(h.x + Math.cos(h.a) * 25 - p.x, h.y + Math.sin(h.a) * 25 - p.y + o) < 85)) { tw.on = true; tw.lift = o; tw.x = p.x; tw.y = p.y - o; tw.a = 1.0; grab(tw.x, tw.y); return; }
+  } else { pad.on = true; pad.lift = touch ? 26 / scale() : 0; pad.x = pad.lx = p.x; pad.y = pad.ly = p.y - pad.lift; pad.a = rr(-.4, .4); return; }
+  startPan(e.clientX, e.clientY);
+});
+cv.addEventListener('pointermove', e => {
+  const q = pts.get(e.pointerId); if (!q) return; q.x = e.clientX; q.y = e.clientY; lastPt = q; const p = toWorld(e.clientX, e.clientY);
+  if (pts.size >= 2) { if (hand.on && hand.mode === 'pinch') pinch(); else if (pan.on) { const m = mid(); movePan(m.x, m.y); } return; }
+  if (pan.on) return movePan(e.clientX, e.clientY);
+  if (hand.on && hand.mode === 'hold') { // drag round to turn, push in to press harder
+    const b = hand.b, bx = (b.x - cam.x) * scale() + vw / 2, by = (b.y - cam.y) * scale() + vh / 2, dx = q.x - bx, dy = q.y - by, d = hyp(dx, dy), mv = hyp(q.x - q.x0, q.y - q.y0); if (mv > 9 && d > 22) { const a = Math.atan2(hand.ay, hand.ax); let t = Math.atan2(dy, dx) - a; t = Math.atan2(Math.sin(t), Math.cos(t)); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; const n = a + t * .25; hand.ax = Math.cos(n); hand.ay = Math.sin(n); hand.push = clamp((hyp(q.x0 - bx, q.y0 - by) - d) / 90, -.35, .25); }
+  }
+  if (loop.on) { loop.x = p.x; loop.y = p.y - loop.lift / scale(); }
+  if (tw.on) { tw.x = p.x; tw.y = p.y - tw.lift; if (tw.h) { const h = tw.h, a = Math.atan2(tw.y - h.ry, tw.x - h.rx); tw.a += Math.atan2(Math.sin(a * .35 + .65 - tw.a), Math.cos(a * .35 + .65 - tw.a)) * .08; if (h.out) { h.oa += .0; } } else grab(tw.x, tw.y); }
+  if (pad.on) wipe(p.x, p.y - pad.lift);
+});
+function up(e) {
+  if (!pts.delete(e.pointerId)) return; sfx.start();
+  if (pts.size === 1 && (pan.on || hand.mode === 'pinch' && hand.on)) { release(); if (pan.on) { const q = [...pts.values()][0]; pan.x = q.x; pan.y = q.y; } return; }
+  if (pts.size) return; release(); pan.on = false; if (performance.now() - pan.t > 90) cam.vx = cam.vy = 0; loop.on = false; pad.on = false; if (tw.on) { tw.on = false; letGo(); } lastPt = null;
+}
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(n, up);
+for (const n of ['touchstart', 'touchmove', 'gesturestart']) cv.addEventListener(n, e => e.preventDefault(), { passive: false });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => { e.preventDefault(); if (hand.on) return; cam.tz = 1; cam.tx += (e.shiftKey ? e.deltaY : e.deltaX) / scale(); cam.ty += (e.shiftKey ? 0 : e.deltaY) / scale(); clampCam(); }, { passive: false });
+addEventListener('blur', () => { pts.clear(); release(); pan.on = loop.on = pad.on = tw.on = false; letGo(); });
+addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || !$('how').hidden || !$('end').hidden) { if (e.key === 'Escape' && !$('how').hidden) toggleHow(false); return; } const k = { 1: 'fingers', 2: 'loop', 3: 'tweezers', 4: 'pad' }[e.key]; if (k) setTool(k, true); const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { cam.tz = 1; cam.tx += d[0] * 90; cam.ty += d[1] * 90; clampCam(); } });
+
+/* ------------------------------------------------------------------ interface */
+const say = m => { if (!m) return; const c = $('coach'); c.textContent = m; c.classList.remove('off'); sayT = 1.9 + m.length * .035; };
+const tools = ['fingers', 'loop', 'tweezers', 'pad'];
+function setTool(t, user) {
+  if (user && t === 'pad' && tool === 'pad' && pad.load > .05) { pad.fresh(); stat.pads++; say('Fresh pad.'); sfx.tick(1.3); }
+  release(); letGo(); loop.on = pad.on = tw.on = false; tool = t; for (const k of tools) $('t-' + k).setAttribute('aria-pressed', k === t); if (user) sfx.tick();
+}
+for (const k of tools) $('t-' + k).addEventListener('click', () => { sfx.start(); setTool(k, true); });
+const ICON = { spots: '<circle cx="9" cy="9" r="7.500" fill="#d8493c"/><circle cx="9" cy="8.500" r="2.900" fill="#ffeeb0"/>', pores: '<circle cx="9" cy="9" r="7.500" fill="#e9b79b"/><circle cx="9" cy="9" r="3.400" fill="#2a1a12"/>', hairs: '<path d="M3 16C5 9 9 4 16 2" fill="none" stroke="#2a1a12" stroke-width="2.200" stroke-linecap="round"/><circle cx="3.400" cy="15" r="2.200" fill="#e6c9a4"/>', clean: '<circle cx="9" cy="9" r="7.300" fill="#fff" stroke="#8ea2a9" stroke-width="1.600"/><path d="M5.500 10.500c2-3 5 1.500 7-2.500" fill="none" stroke="#dcb74e" stroke-width="2.200" stroke-linecap="round"/>' };
+const LABEL = { spots: 'Spots', pores: 'Blackheads', hairs: 'Hairs', clean: 'Wipe up' };
+let shown = {}, totals = {};
+function goals() {
+  const S = B.filter(b => !isPore(b)), P = B.filter(isPore), left = debris() + messy();
+  return { spots: [S.filter(b => b.done).length, S.length], pores: [P.filter(b => b.done).length, P.length], hairs: [stat.hairs, totals.hairs], clean: [left < 3 ? 1 : 0, 1, left] };
+}
+function drawGoals(fresh) {
+  if (fresh) { totals.hairs = hairs.length; shown = {}; $('goals').innerHTML = Object.keys(LABEL).map(k => `<button id="g-${k}"><svg viewBox="0 0 18 18" aria-hidden="true">${ICON[k]}</svg><span></span></button>`).join(''); for (const k in LABEL) $('g-' + k).addEventListener('click', () => jump(k)); }
+  const g = goals(), extracted = ['spots', 'pores', 'hairs'].every(k => g[k][0] >= g[k][1]), used = stat.spots + stat.pores + stat.hairs > 0;
+  for (const k in LABEL) { const [a, n] = g[k], done = k === 'clean' ? used && a : a >= n, t = done ? '✓' : k === 'clean' ? (used ? 'Wipe' : '–') : `${a}/${n}`; if (shown[k] === t) continue; const el = $('g-' + k); el.querySelector('span').textContent = t; el.setAttribute('aria-label', `${LABEL[k]}: ${k === 'clean' ? (done ? 'clean' : 'needs wiping') : a + ' of ' + n}. Jump to next.`); el.classList.toggle('ok', !!done); if (shown[k] !== undefined) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); } shown[k] = t; }
+  if (extracted && g.clean[0] && !over && used) { over = true; const n = patch; setTimeout(() => n === patch && finish(), 900); }
+  else if (extracted && !over && !stat.told) { stat.told = 1; const n = patch; setTimeout(() => { if (!over && n === patch) say('All out. Wipe up the mess to finish.'); }, 1500); }
+}
+function jump(k) {
+  sfx.start(); const c = { x: cam.x, y: cam.y }, near = L => L.sort((a, b) => hyp(a.x - c.x, a.y - c.y) - hyp(b.x - c.x, b.y - c.y))[0]; let t, tl;
+  if (k === 'spots') { t = near(B.filter(b => !isPore(b) && !b.done)); tl = 'fingers'; if (t && t.heads.some(h => h.q[0] && h.q[0].k === 'plug')) tl = 'loop'; }
+  if (k === 'pores') { t = near(B.filter(b => isPore(b) && !b.done)); tl = 'loop'; }
+  if (k === 'hairs') { t = near(hairs.filter(h => !h.out)); tl = 'tweezers'; }
+  if (k === 'clean') { tl = 'pad'; const M = []; mess.forEach((v, i) => { if (v > .13) M.push({ x: (i % GX + .5) * CELL, y: (Math.floor(i / GX) + .5) * CELL }); }); t = near([...body, ...strands.flatMap(s => s.n), ...hairs.filter(h => h.out), ...M]); }
+  if (!t) return say(k === 'clean' ? 'Nothing to wipe.' : 'All done here.'); setTool(tl); cam.vx = cam.vy = 0; cam.tz = k === 'spots' ? 1 : 1.25; cam.tx = t.x; cam.ty = t.y; clampCam();
+}
+function finish() {
+  const q = stat.qt ? Math.round(100 * stat.q / stat.qt) : 0, mm = Math.round(stat.long * MM * 10) / 10, rec = mm > best.strand; best.strand = Math.max(best.strand, mm); best.patch = Math.max(best.patch, patch); store.set('best', best); store.set('patch', patch + 1);
+  const R = [['Longest strand', `${mm} mm${rec ? ' (new best)' : ''}`], ['Best ever', `${best.strand} mm`], ['Technique', `${q}%`], ['Extracted', `${stat.spots + stat.pores + stat.hairs}`], ['Pads used', `${stat.pads}`]]; if (stat.giant) R.unshift(['Rare find', 'Giant blackhead']);
+  $('stats').replaceChildren(...R.flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; })); $('endT').textContent = `${place} is clear`; $('end').hidden = false; $('next').focus({ preventScroll: true }); sfx.done();
+}
+function toggleHow(v) { $('how').hidden = !v; if (v) $('howX').focus({ preventScroll: true }); }
+$('help').addEventListener('click', () => toggleHow(true)); $('howX').addEventListener('click', () => { sfx.start(); toggleHow(false); });
+$('how').addEventListener('click', e => { if (e.target.id === 'how') toggleHow(false); });
+$('next').addEventListener('click', () => newPatch(patch + 1)); $('skip').addEventListener('click', () => { toggleHow(false); newPatch(patch + 1); });
+const showSnd = () => { $('snd').setAttribute('aria-pressed', sfx.on); $('sndOn').toggleAttribute('hidden', !sfx.on); $('sndOff').toggleAttribute('hidden', sfx.on); }; $('snd').addEventListener('click', () => { sfx.toggle(); showSnd(); }); showSnd();
+const showG = () => { $('guides').setAttribute('aria-pressed', guides); $('guides').textContent = guides ? 'Guides on' : 'Guides off'; }; $('guides').addEventListener('click', () => { guides = !guides; store.set('guides', guides); showG(); }); showG();
+
+/* ------------------------------------------------------------------ run */
+pad.init(); pad.edge(); const dev = location.hash === '#dev'; let last = 0, slowF = 0, okF = 0;
+function begin(d) { const n = d && d.patch || (dev ? 1 : store.get('patch', 1)); newPatch(clamp(n | 0, 1, 9999)); setTimeout(() => say('Press beside the spot and hold. Let go, then go again.'), 500); if (!dev) requestAnimationFrame(tick); }
+function tick(t) {
+  requestAnimationFrame(tick); const ms = last ? t - last : 16; last = t; if (document.hidden) return;
+  if (ms > 24 && ms < 200) slowF++; else okF++; if (slowF + okF > 90) { if (slowF > 55 && quality > .8) { quality = Math.max(.8, quality * .82); resize(); } slowF = okF = 0; } // keep it smooth on older phones
+  frame(Math.min(ms, 100) / 1000); draw();
+}
+const hot = self.claude && self.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ patch }));
+if (hot && hot.ready) hot.ready(begin); else begin(hot && hot.data);
+self.pressIt = dev ? b => press(b, 'hold') : undefined;
+if (dev) self.game = { frame, draw, step, get B() { return B; }, get hairs() { return hairs; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, tw, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
+}
