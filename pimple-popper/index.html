@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pore decisions</title>
-<meta name="claude:search" content="A realistic pimple popping game. Squeeze spots, deep cysts and blackheads on a close-up patch of skin, pluck hairs, then wipe up the mess with cotton pads. Skin stretches, folds and trembles under pressure, then tears open along a ragged split, and the more pressure you build the bigger the burst of wet pus, clear fluid and blood. An extraction or ASMR style simulator for phone or mouse.">
+<meta name="claude:search" content="A realistic pimple popping game. Squeeze spots, deep cysts and blackheads on a close-up patch of skin, pluck hairs, then wipe up the mess with cotton pads. Skin stretches, folds and trembles under pressure, then tears open along a ragged split, and the more pressure you build the bigger the burst of wet pus, clear fluid and blood. Perfect bursts splat on the mirror, and deep spots end with a stubborn core and root that slips out. An extraction or ASMR style simulator for phone or mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#d9a78c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -82,8 +82,9 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 <section class="sheet" id="how" hidden><div class="tray" role="dialog" aria-labelledby="howT">
   <h1 id="howT">Pore decisions</h1>
   <p><b>Squeeze.</b> Press beside a spot and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
-  <p><b>Technique.</b> Pinch across the long side. Go wider for deep ones. Short, steady pulses beat one long push. The more pressure you build, the bigger the burst.</p>
-  <p><b>Tools.</b> Loop for blackheads and stubborn plugs. Tweezers for hairs: grab, then pull. Pad to wipe, usually twice. Tap Pad again for a fresh one.</p>
+  <p><b>Technique.</b> Pinch across the long side. Go wider for deep ones. Short, steady pulses beat one long push. The more pressure you build, the bigger the burst. Build it almost perfectly and it hits the mirror.</p>
+  <p><b>Cores.</b> Deep spots end with a core stuck in the split. Squeeze it up, let go, and go again until it slips out.</p>
+  <p><b>Tools.</b> Loop for blackheads, or to help a stubborn core. Tweezers for hairs: grab, then pull. Pad to wipe, usually twice. Tap Pad again for a fresh one.</p>
   <p><b>Moving.</b> Drag bare skin, or tap a goal at the top to jump to the next one.</p>
   <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
   <div class="row"><button class="ghost" id="guides" aria-pressed="true">Guides on</button><button class="ghost" id="skip">New patch</button></div>
@@ -413,7 +414,7 @@ void main(){
   // paste on top
   if(pm>0.){
     float iv=1./max(P.r,1e-4),tone=P.g*iv,wet=P.b*iv,n=P.a*iv;
-    vec3 a=mix(vec3(.80,.715,.475),vec3(.74,.555,.235),smoothstep(0.,.55,tone));a=mix(a,vec3(.060,.032,.018),smoothstep(.55,1.,tone));
+    vec3 a=mix(vec3(.80,.715,.475),vec3(.74,.555,.235),smoothstep(0.,.55,tone));a=mix(a,vec3(.060,.032,.018),smoothstep(.55,1.,tone));{float co=clamp(-tone,0.,1.);a=mix(a,mix(vec3(.795,.745,.605),vec3(.70,.43,.335),smoothstep(.60,.86,n)*.55),co);} // a core is paler and waxier, with a flush of blood in it
     a*=.90+.20*n;
     a=mix(a,a*vec3(.95,.34,.30),clamp(smoothstep(.1,.8,W.g)*.85,0.,1.));
     vec3 Np=normalize(vec3(-(mp*.7+pg*.85),1.)),wp=vec3(.55,.46,.30);
@@ -432,6 +433,42 @@ void main(){
   col*=1.06;col=col/(1.+max(vec3(0),col-.62)*.62);
   col=mix(col*12.92,1.055*pow(max(col,vec3(1e-4)),vec3(1./2.4))-.055,step(.0031308,col));
   o=vec4(col+(h1(gl_FragCoord.xy+uT)-.5)/255.,1.);
+}</script>
+
+<!-- Muck on the mirror: pressed flat on the glass, with its own dark reflection a little behind it -->
+<script type="x-shader" id="fsGlass">#version 300 es
+precision highp float;out vec4 o;
+uniform sampler2D tP,tS;uniform vec2 uRes;uniform float uPx,uGleam,uFocal;
+const float K=.40;
+float hh(vec2 uv){return log(1.+textureLod(tP,uv,0.).r)/K;}
+void main(){
+  vec2 uv=gl_FragCoord.xy/uRes,tx=1./uRes;
+  vec4 P=textureLod(tP,uv,0.),A=textureLod(tP,uv+vec2(tx.x,0),0.),B=textureLod(tP,uv-vec2(tx.x,0),0.),C=textureLod(tP,uv+vec2(0,tx.y),0.),D=textureLod(tP,uv-vec2(0,tx.y),0.);
+  float ph=log(1.+P.r)/K;vec4 pn=log(1.+vec4(A.r,B.r,D.r,C.r))/K;
+  float pm=(2.*smoothstep(.10,.60,ph)+dot(smoothstep(vec4(.10),vec4(.60),pn),vec4(1)))/6.;
+  vec2 g=clamp(vec2(pn.x-pn.y,pn.z-pn.w)*.5*uPx,-3.,3.);
+  // the underside, mirrored: a dim copy thrown down and to the right by the thickness of the glass
+  float rf=0.;for(int i=0;i<3;i++){float k=3.6+float(i)*2.3;rf+=smoothstep(.15,3.,hh(uv+vec2(-k*.7,k)*uPx*tx));}rf*=.3333;
+  vec3 col=vec3(0);float al=0.;
+  float dk=rf*.50;
+  if(uFocal>0.){ // the eye jumps to the glass, so the skin behind it goes soft
+    vec3 b=vec3(0);float R=uFocal*2.6*uPx,l=uFocal*2.5;for(int i=0;i<4;i++){float a=float(i)*1.5708+.6,r=1.;b+=textureLod(tS,uv+vec2(cos(a),sin(a))*r*R*tx,l).rgb;}
+    col=b*.25;al=1.;
+  }
+  col=mix(col,vec3(.17,.085,.055)*al+vec3(.17,.085,.055)*(1.-al),dk);al=max(al,dk);if(uFocal<=0.)col=vec3(.17,.085,.055);
+  if(pm>0.){
+    P+=.25*(A+B+C+D);float iv=1./max(P.r,1e-4),tone=P.g*iv,n=P.a*iv,thick=smoothstep(.5,3.2,ph);
+    vec3 a=mix(vec3(.80,.715,.475),vec3(.74,.555,.235),smoothstep(0.,.55,tone))*(.90+.20*n);
+    vec3 L=normalize(vec3(-.52,-.60,.70)),V=vec3(0,0,1),H=normalize(L+V),N=normalize(vec3(-g*.95,1.)),wp=vec3(.55,.46,.30);
+    vec3 dp=max(vec3(0),(dot(N,L)+wp)/(1.+wp));
+    vec3 c=a*(dp*vec3(1.04,.99,.90)+vec3(.40,.375,.37)*mix(.72,1.05,thick));
+    float nh=max(0.,dot(N,H));
+    c+=vec3(1.,.985,.96)*(.80*smoothstep(.966,.990,nh)+.16*pow(nh,24.)+.12*smoothstep(.90,.99,dot(reflect(-V,N),normalize(vec3(.75,.35,.55))))+.10*pow(1.-N.z,3.));
+    c*=1.06;c=c/(1.+max(vec3(0),c-.62)*.62);c=mix(c*12.92,1.055*pow(max(c,vec3(1e-4)),vec3(1./2.4))-.055,step(.0031308,c));
+    float t=pm*mix(.42,.985,thick);col=mix(col*al,c,t);al=al*(1.-t)+t; // premultiplied from here
+  }else col*=al;
+  if(uGleam>.01){vec2 q=(uv-.5)*uRes/uRes.y;float d=dot(q,normalize(vec2(.8,.6))),k=1.25*(1.-uGleam)-.45,w=exp(-pow((d-k)/.075,2.))+.5*exp(-pow((d-k-.16)/.03,2.));w*=.16*min(1.,uGleam*2.5);col+=vec3(w);al=min(1.,al+w*.25);}
+  o=vec4(col,al);
 }</script>
 <script src="game.js"></script>
 </body>
