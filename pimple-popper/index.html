@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pore decisions</title>
-<meta name="claude:search" content="A realistic pimple popping game. Work through a patch of skin crowded with pimples and cysts, from crops of small whiteheads to pressurised boils, sealed cysts and a three-headed monster, then wipe up the mess with cotton pads. Squeeze with your fingers or lance with a scalpel knife. Skin stretches, folds and trembles, then tears open and bursts with force: gushing streams you aim, chain reactions, splats on the mirror, and stubborn cores and sacs that slip out whole. An extraction or ASMR style simulator for phone or mouse.">
+<meta name="claude:search" content="A realistic pimple popping game. Work through a patch of skin crowded with pimples and cysts, from crops of small whiteheads to pressurised boils, sealed cysts and a three-headed monster, then wipe up the mess with cotton pads. Squeeze with your fingers, lance with a scalpel knife, and pull out stuck cores and sacs with tweezers. Skin stretches, folds and trembles, then tears open and bursts with force: hard spits and splutters you feel as sharp haptic vibration, chain reactions, and splatter all over the mirror. Reset for a fresh random set any time. An extraction or ASMR style simulator for phone or mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#d9a78c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -28,19 +28,22 @@ header>*{pointer-events:auto}
 #goals svg{width:18px;height:18px;flex:none}
 #goals .ok{color:var(--done)}
 #goals .bump{animation:bump .45s cubic-bezier(.2,1.6,.4,1)}
-@keyframes bump{40%{transform:scale(1.28)}}
+@keyframes bump{40%{transform:scale(1.14)}}
 .round{width:44px;height:44px;flex:none;display:grid;place-items:center}
 .round svg{width:22px;height:22px}
+#reset{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);right:max(12px,env(safe-area-inset-right,0px));height:44px;padding:0 14px 0 11px;display:flex;align-items:center;gap:6px;font-size:14px}
+#reset svg{width:19px;height:19px}
+#reset:active{transform:scale(.95)}
 footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);display:grid;justify-items:center;gap:10px;padding:0 12px;pointer-events:none}
 #coach{background:#0e2a33e8;color:#fff;border-radius:16px;padding:9px 15px;max-width:min(430px,100%);text-align:center;transition:opacity .25s,transform .25s}
 #coach.off{opacity:0;transform:translateY(6px)}
-#dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;width:min(366px,100%);pointer-events:auto}
+#dock{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:5px;width:min(420px,100%);pointer-events:auto}
 #dock button{position:relative;height:62px;border-radius:17px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;color:var(--soft)}
 #dock svg{width:29px;height:29px}
 #dock [aria-pressed=true]{background:var(--glove);color:#fff}
 #dock .nudge{animation:nudge 1s ease-in-out 5}
 @keyframes nudge{50%{box-shadow:0 0 0 3px var(--glove);transform:translateY(-4px)}}
-#dirt{position:absolute;right:17px;top:7px;width:11px;height:11px;border-radius:50%;background:#e0bf62;box-shadow:0 0 0 2px var(--enamel);transform:scale(0);transition:transform .2s}
+#dirt{position:absolute;left:calc(50% + 9px);top:7px;width:11px;height:11px;border-radius:50%;background:#e0bf62;box-shadow:0 0 0 2px var(--enamel);transform:scale(0);transition:transform .2s}
 .sheet{position:fixed;inset:0;display:grid;place-items:end center;padding:16px 12px calc(env(safe-area-inset-bottom,0px) + 14px);background:#3b150c55}
 .sheet>div{width:min(430px,100%);max-height:100%;overflow:auto;border-radius:26px;padding:24px 22px 18px}
 .sheet h1,.sheet h2{font-size:34px;line-height:1.05;margin:0 0 14px;letter-spacing:-.02em;font-weight:700}
@@ -60,7 +63,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 .opt input:not([switch]){width:22px;height:22px}
 #hap{position:fixed;left:-99px;top:0;opacity:0;pointer-events:none}
 @media(max-width:379px){#goals{padding:0 3px}#goals button{padding:0 5px;gap:3px;font-size:13px}#goals svg{width:16px;height:16px}}
-@media(max-width:339px){header{gap:5px}#goals button{padding:0 3px;gap:2px;font-size:12px}#goals svg{width:13px;height:13px}}
+@media(max-width:339px){header{gap:5px}#goals button{padding:0 3px;gap:2px;font-size:12px}#goals svg{width:13px;height:13px}#dock{gap:1px;padding:4px}#dock button{font-size:11.5px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #how .big,#end .big{position:sticky;bottom:0;box-shadow:0 -10px 12px 2px #fbfdfd,0 24px 0 4px #fbfdfd}
 </style>
@@ -74,11 +77,13 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <div class="tray" id="goals" role="group" aria-label="Goals. Tap one to jump to the next."></div>
   <button class="tray round" id="snd" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor"/><path id="sndOn" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path id="sndOff" d="M16 9.500l5 5M21 9.500l-5 5" hidden/></svg></button>
 </header>
+<button class="tray" id="reset" aria-label="Reset. Swap in a fresh random set of pimples and cysts"><svg id="resetI" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 9.500A8 8 0 1 1 4 13.500"/><path d="M4 4.200v5.500h5.500"/></svg>Reset</button>
 <footer>
   <div id="coach" class="off" role="status"></div>
   <div class="tray" id="dock" role="group" aria-label="Tools">
     <button id="t-fingers" aria-pressed="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.500c5-.6 8.500 1.600 10.200 5.100 1 2.200-1.600 4.200-3.300 2.600C8 13.400 6 12.800 3 12.900"/><path d="M29 7.500c-5-.6-8.500 1.600-10.200 5.100-1 2.200 1.600 4.200 3.300 2.600 1.900-1.800 3.900-2.400 6.900-2.300"/><path d="M8.500 25c2-4.300 4.600-6.300 7.500-6.300s5.500 2 7.500 6.300"/><circle cx="16" cy="18.200" r="1.900" fill="currentColor" stroke="none"/></svg>Fingers</button>
     <button id="t-knife" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 4.500c7.500.2 12.300 3 15 8.300l-4.300 4.300c-4.700-3-8.300-7-10.700-12.600z" fill="currentColor" stroke-width="1.400"/><path d="M18 16.800L27.200 26" stroke-width="5"/></svg>Knife</button>
+    <button id="t-tweeze" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.500C10.500 12.500 18 18 27.500 27.500"/><path d="M9.500 4C12.500 10.500 18 18 27.500 27.500"/><path d="M24 24l3.500 3.500" stroke-width="5"/></svg>Tweezers</button>
     <button id="t-loop" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"><ellipse cx="10.500" cy="10" rx="5" ry="6" transform="rotate(-40 10.500 10)"/><path d="M14.800 14.600L27 28"/></svg>Loop</button>
     <button id="t-pad" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200"><circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="7" stroke-dasharray="1.200 3.200" stroke-linecap="round"/></svg>Pad<i id="dirt"></i></button>
   </div>
@@ -87,14 +92,14 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <h1 id="howT">Pore decisions</h1>
   <p><b>Squeeze.</b> Press beside a pimple and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
   <p><b>Small ones</b> go in one squeeze. Press right on them, one after another. Leave a crop alone and it ripens and turns shiny. A big burst nearby sets off every ripe one in a chain.</p>
-  <p><b>Big ones</b> are under pressure. Pinch across the long side with short, steady pulses, and let go in between. The more pressure you build, the harder they go. Build it almost perfectly and it hits the mirror.</p>
-  <p><b>Gush.</b> When it bursts, keep squeezing and the stream keeps coming. Press harder to throw it further, and turn your fingers to aim it.</p>
+  <p><b>Big ones</b> are under pressure. Pinch across the long side with short, steady pulses, and let go in between. The more pressure you build, the harder they go. They spit through the weak spot as they tighten, then blow. A strong one hits the mirror.</p>
+  <p><b>Splutter.</b> After it blows, keep squeezing. It jams and spits, jams and spits, until it runs dry, and you feel every spit. Press harder to throw it further, and turn your fingers to aim it.</p>
   <p><b>Knife.</b> Draw it across a cyst or pimple to open it, then press beside the cut to squeeze it out. Pale cysts are sealed and only open this way. Squeeze one tight first, then cut, and it all goes at once.</p>
-  <p><b>Cores and sacs.</b> The last thing out gets stuck in the opening. Squeeze it up, let go, and go again until it slips out whole.</p>
+  <p><b>Cores and sacs.</b> The last thing out gets stuck in the opening. Pick up the <b>tweezers</b>, grab the end and drag slowly. It stretches, creeps, then slides out whole. Watch the ring: if it fills, it snaps and you grab again. Tweezers pull thick strands too.</p>
   <p><b>Tools.</b> Loop pops small ones and helps with a stubborn core. Pad to wipe. Tap Pad again for a fresh one.</p>
-  <p><b>Moving.</b> Swipe the skin, or tap a goal at the top to jump to the next one.</p>
+  <p><b>Moving.</b> Swipe the skin, or tap a goal at the top to jump to the next one. <b>Reset</b> swaps in a fresh random set.</p>
   <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
-  <div class="row"><button class="ghost" id="guides" aria-pressed="true">Guides on</button><button class="ghost" id="skip">New patch</button></div>
+  <div class="row"><button class="ghost" id="guides" aria-pressed="true">Guides on</button><button class="ghost" id="skip">Next patch</button></div>
   <button class="big" id="howX">Back to it</button>
 </div></section>
 <section class="sheet" id="end" hidden><div class="tray" role="dialog" aria-labelledby="endT">
@@ -455,7 +460,7 @@ void main(){
   float pm=(2.*smoothstep(.10,.60,ph)+dot(smoothstep(vec4(.10),vec4(.60),pn),vec4(1)))/6.;
   vec2 g=clamp(vec2(pn.x-pn.y,pn.z-pn.w)*.5*uPx,-3.,3.);
   // the underside, mirrored: a dim copy thrown down and to the right by the thickness of the glass
-  float rf=0.;for(int i=0;i<3;i++){float k=3.6+float(i)*2.3;rf+=smoothstep(.15,3.,hh(uv+vec2(-k*.7,k)*uPx*tx));}rf*=.3333;
+  float rf=0.;for(int i=0;i<3;i++){float k=3.6+float(i)*2.3;rf+=smoothstep(.9,5.2,hh(uv+vec2(-k*.7,k)*uPx*tx));}rf*=.3333;
   vec3 col=vec3(0);float al=0.;
   float dk=rf*.50;
   if(uFocal>0.){ // the eye jumps to the glass, so the skin behind it goes soft
