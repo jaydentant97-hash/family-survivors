@@ -79,12 +79,54 @@ const sfx = (() => {
     done() { if (!ok()) return; [523, 659, 784].forEach((f, i) => tone(ac.currentTime + i * .09, f, f, .28, .11, 'triangle')); }
   };
 })();
+const HUSH = .92;                                         // the held breath just before a spot gives
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-let lastBuzz = 0;
-function buzz(p, force) {
-  const t = performance.now(); if (!force && t - lastBuzz < 40) return; lastBuzz = t;
-  try { if (navigator.vibrate) navigator.vibrate(p); else if (IOS) $('hap').click(); } catch { }
-}
+/* Haptics. Android plays vibration patterns. iPhones have no vibration API: the one haptic a page can reach is the tick
+   of a native switch, and since iOS 26.5 a script can no longer flip one. iOS still ticks whenever a finger held on a
+   switch crosses its middle, though. So an invisible switch lies under the finger for the whole press, and each wanted
+   tick slides it half its width, which makes the finger's next small movement cross.
+   (The approach comes from the MIT-licensed libraries "vibration" and "ios-haptics".) */
+const feel = (() => {
+  const host = $('feel'), sw = host.firstElementChild, tap = $('hap'), WIDE = 4000, LAG = 250, REST = 'top:0;left:0;width:100%;height:100%;pointer-events:auto';
+  const mode = IOS ? 'ios' : navigator.vibrate ? 'vibrate' : 'none', clock = () => performance.now();
+  let on = store.get('feel', true), busy = 0, grainAt = 0, dragAt = 0, oozeAt = 0, due = [], d = null, rest = 0, scripted = false;
+  if (mode === 'ios') { // before iOS 26.5 a scripted tap on a switch's label still counts
+    host.hidden = false; sw.style.cssText = REST; const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; l.append(i); i.addEventListener('click', e => { scripted = e.isTrusted; e.preventDefault(); }); l.click();
+    const o = { capture: true, passive: true }, mine = (l, id) => { for (const t of l) if (t.identifier === id) return t; };
+    const place = () => { sw.style.cssText = `top:0;left:${d.x - WIDE * (d.side ? .75 : .25)}px;width:${WIDE}px;height:8px;pointer-events:none`; void sw.offsetWidth; };
+    host.addEventListener('touchstart', e => { if (d || e.target !== sw || e.targetTouches.length !== 1) return; const t = e.changedTouches[0]; clearTimeout(rest); d = { id: t.identifier, x: t.clientX, side: 0, t0: clock() }; due = []; place(); }, o);
+    host.addEventListener('touchmove', e => { const t = d && mine(e.changedTouches, d.id); if (!t) return; d.x = t.clientX; const n = clock(); due = due.filter(q => q.till > n); if (n - d.t0 >= LAG && due.length && due[0].at <= n) { due.shift(); d.side ^= 1; } place(); }, o);
+    const end = e => { if (!d || mine(e.touches, d.id)) return; const wait = Math.max(0, d.t0 + LAG + 50 - clock()); d = null; due = []; sw.style.display = 'none'; void host.offsetWidth; clearTimeout(rest); rest = setTimeout(() => { sw.style.cssText = REST; }, wait); };
+    host.addEventListener('touchend', end, o); host.addEventListener('touchcancel', end, o);
+  }
+  const shake = p => { try { navigator.vibrate(p); } catch { } };
+  // a: on/off times for Android. t: when each iPhone tick lands. Both in ms.
+  function play(a, t) {
+    if (!on) return; const n = clock();
+    if (mode === 'vibrate') { shake(a); busy = n + a.reduce((s, v) => s + v, 0); }
+    else if (mode === 'ios') { due = t.map((v, i) => ({ at: n + v, till: n + v + (i ? 200 : 300) })); busy = n + t[t.length - 1] + 40; }
+  }
+  function grain(k) { // one small catch of the skin, k is how hard
+    const n = clock(); if (!on || n < busy) return;
+    if (mode === 'vibrate') shake(Math.round(lerp(5, 17, clamp(k)))); else if (mode === 'ios' && !due.length) due.push({ at: n, till: n + 90 });
+  }
+  return {
+    mode, get on() { return on; }, set(v) { on = v; store.set('feel', v); due = []; if (!v && mode === 'vibrate') shake(0); },
+    hit: IOS ? host : cvs(),
+    frame() { if (mode !== 'ios' || !due.length) return; const n = clock(); due = due.filter(q => q.till > n); if (scripted && due.length && n - due[0].at > 34) { due.shift(); try { tap.click(); } catch { } } },
+    build(tn) { const n = clock(); if (tn < HUSH && n >= grainAt) { grainAt = n + lerp(250, 52, Math.pow(clamp(tn / HUSH), .8)) * rr(.75, 1.2); grain(.12 + .88 * tn * tn); } },
+    drag(tn) { const n = clock(); if (tn < HUSH && n >= dragAt) { dragAt = n + 45; grain(.2 + .7 * tn); } },
+    ooze(f) { const n = clock(); if (f < .05 || n < oozeAt) return; oozeAt = n + lerp(230, 95, clamp(f)) * rr(.6, 1.5) * (mode === 'ios' ? 1.7 : 1); grain(.05 + .22 * clamp(f)); },
+    pop(w) { // thump, then aftershocks that fade
+      if (w < .2) return play([15], [0]); const a = [Math.round(28 + 34 * w)], t = [0, 17, 34], m = Math.round(1 + 2 * w);
+      for (let i = 0; i < m; i++) { a.push(20 + 6 * i, Math.max(6, Math.round((27 - 7 * i) * (.6 + .4 * w)))); t.push(t[t.length - 1] + 42 + 16 * i); } play(a, t);
+    },
+    fizzle() { play([16, 55, 8], [0, 75]); },
+    freed(w, pore) { if (pore) return play([22, 40, 9], [0, 55]); play([26, 70, Math.round(60 + 50 * clamp(w)), 45, 24, 55, 9], [0, 96, 113, 130, 200, 290]); },
+    snap() { play([34, 32, 9], [0, 17, 70]); }, touch() { play([9], [0]); }, tug(k) { const n = clock(); if (n >= grainAt) { grainAt = n + lerp(120, 50, clamp(k)); grain(k); } }
+  };
+})();
+function cvs() { return $('skin'); }
 
 /* ------------------------------------------------------------------ WebGL */
 const cv = $('skin'), ov = $('over'), cx = ov.getContext('2d');
@@ -191,7 +233,7 @@ function newPatch(n) {
 }
 
 /* ------------------------------------------------------------------ squeezing */
-const hand = { on: false, b: null, ax: 1, ay: 0, w: 40, raw: 0, s: 0, v: 0, t: 0, q: 0, mode: 'hold', off: 0, last: -9, gap: 0, combo: 0, ox: 0, oy: 0, up: 0, warned: 0 };
+const hand = { on: false, b: null, ax: 1, ay: 0, w: 40, raw: 0, s: 0, v: 0, t: 0, q: 0, mode: 'hold', off: 0, last: -9, gap: 0, combo: 0, ox: 0, oy: 0, up: 0, warned: 0, trav: 0 };
 const loop = { on: false, x: 0, y: 0, a: 0, p: 0, show: 0, tgt: null };
 const tw = { on: false, x: 0, y: 0, show: 0, h: null, open: 1, a: 0, vx: 0, vy: 0 };
 function press(b, mode) {
@@ -228,6 +270,7 @@ function stepSpot(b, dt) {
   if (act && s > .4) { stat.q += te.q * dt; stat.qt += dt; b.qs += te.q * dt; b.qt += dt; }
   // height spring
   b.hv += ((1 - b.hk) * 210 - b.hv * 11) * dt; b.hk += b.hv * dt;
+  const bear = act && hand.on && hand.t > .2 || lp > .15; // it only ever gives way under your fingers
   let tight = 0, flow = 0, wet = .4;
   for (const h of b.heads) {
     h.open += (h.ot - h.open) * (1 - Math.exp(-dt * 22));
@@ -235,18 +278,19 @@ function stepSpot(b, dt) {
       // tension builds first; the biggest spots hold out longest
       const lead = b.heads.find(o => !o.ot) === h, over1 = b.P - .24;
       if (over1 > 0 && lead) {
-        h.tn += dt * over1 / .76 / h.str;
+        h.tn += dt * over1 / .76 / (h.tn > HUSH && !isPore(b) ? Math.max(1.4, h.str) : h.str);
         if (h.depth > 0) { h.depth = Math.max(0, h.depth - dt * over1 * .20); h.white = lerp(1, .04, h.depth); }
         if (b.false > 0 && h.tn > (b.false === 2 ? .46 : .68)) falseStart(b, h);
-        if (h.tn > .55 && rnd() < dt * 16 * h.tn) buzz(8);
+        if (hand.on || loop.on) feel.build(h.tn);
       } else if (b.P < .2 && T - (b.lastUp || 0) > 1.2) h.tn = Math.max(0, h.tn - dt * .04);
       tight = Math.max(tight, h.tn * .75 + clamp(b.P) * .35);
       h.jit = h.tn > .45 ? ss(.45, 1, h.tn) * clamp(b.P * 1.4) : 0;
-      sfx.creak(b.P, h.tn);
-      if (h.tn >= 1) breach(b, h);
+      if (h.tn < HUSH) sfx.creak(b.P, h.tn);
+      if (h.tn >= 1) { h.tn = 1; if (bear) breach(b, h); }
     } else if (h.q.length) {
       const f = Math.max(0, b.P - .17); h.jit = 0;
-      if (f > 0) { flow += f; wet = h.q[0].k === 'cream' ? 1 : .3; push(b, h, f, dt, lp); }
+      const last = h.q.length === 1 && h.q[0].v < (h.q[0].k === 'paste' ? 5 : 1.5); // the last of it waits for a proper press
+      if (f > 0 && (bear || !last)) { flow += f; wet = h.q[0].k === 'cream' ? 1 : .3; push(b, h, f, dt, lp); }
       tight = Math.max(tight, clamp(b.P) * .30);
     }
   }
@@ -263,7 +307,7 @@ function stepSpot(b, dt) {
 let oozeNow = 0, oozeWet = 0;
 
 function falseStart(b, h) {
-  b.false--; h.tn *= .48; b.hv -= 5; if (b.deep) { h.depth = Math.min(h.depth, b.false ? .62 : .22); h.white = lerp(1, .04, h.depth); } sfx.pop(.12); buzz(18, true);
+  b.false--; h.tn *= .48; b.hv -= 5; if (b.deep) { h.depth = Math.min(h.depth, b.false ? .62 : .22); h.white = lerp(1, .04, h.depth); } sfx.pop(.12); feel.fizzle();
   const p = poreOf(b, h), a = rr(.3, 2.6); drops.push({ x: p.x + Math.cos(a) * h.r * 1.05, y: p.y + Math.abs(Math.sin(a)) * h.r * 1.05, v: rr(2.2, 2.8), bl: b.deep ? .7 : .1, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T });
   if (!b.deep) for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.3, 2.2), .3, 60);
   say(b.deep ? (b.false ? 'False start. It runs deep, so keep working it.' : 'It is coming to a head now.') : 'Not yet. Let go, then squeeze again.');
@@ -272,7 +316,7 @@ function breach(b, h) {
   h.ot = 1; h.tn = 1; const pw = h.burst; b.hv -= 7 * pw; b.fat *= .4; const p = poreOf(b, h);
   if (!isPore(b)) { h.white *= .12; }
   if (h.black) h.black = 0, h.white = 0;
-  sfx.pop(clamp(pw / 1.5)); buzz(pw > 1 ? [35, 25, 60] : pw > .5 ? 38 : 14, true);
+  sfx.pop(clamp(pw / 1.5)); feel.pop(pw);
   if (!RM) { shake = Math.max(shake, pw * 5); cam.kick = Math.max(cam.kick, .03 * pw); }
   if (pw >= .8) { slow = .32; slowT = .10 + .10 * pw; }
   if (pw > .3) {
@@ -309,7 +353,7 @@ function push(b, h, f, dt, lp) {
 function nextPhase(b, h) {
   const was = h.q.shift(); h.em = 0;
   if (h.q.length && h.q[0].k === 'plug') { endStrand(h, false); return; }
-  if (!h.q.length) { if (!solidsLeft(b)) freed(b, h, was); else { endStrand(h, true); b.hv -= 3; sfx.freed(.1); buzz(20, true); } }
+  if (!h.q.length) { if (!solidsLeft(b)) freed(b, h, was); else { endStrand(h, true); b.hv -= 3; sfx.freed(.1); feel.fizzle(); } }
 }
 function endStrand(h, thread) {
   const s = h.strand; if (!s) return; s.on = false; s.free = T; h.strand = null; stat.long = Math.max(stat.long, s.len);
@@ -322,7 +366,7 @@ function freed(b, h, was) {
   b.done = true; b.doneT = T; const big = clamp(b.R / 45, .15, 1.25);
   endStrand(h, was.k === 'paste');
   b.hv -= 13 + 7 * big; if (hand.b === b) hand.v -= 7;
-  sfx.freed(clamp(big)); buzz(isPore(b) ? 22 : [55, 30, 90], true);
+  sfx.freed(clamp(big)); feel.freed(big, isPore(b));
   if (!isPore(b)) { slow = .20; slowT = .30 + .22 * big; if (!RM) { cam.kick = .055 * big; shake = Math.max(shake, 3.5 * big); } b.ring = 0; }
   else b.ring = 0;
   b.seep = isPore(b) ? 0 : .55;
@@ -475,17 +519,17 @@ function hairAt(h, t, L = h.L) { const n = 10; let x = 0, y = 0; const d = L * t
 function grab(x, y) {
   let bh = null, bd = 16 / Math.min(1.2, scale()) + 8, bt = 0;
   for (const h of hairs) if (!h.out) for (let t = .12; t <= 1; t += .08) { const p = hairAt(h, t), d = hyp(p[0] - x, p[1] - y); if (d < bd) { bd = d; bh = h; bt = t; } }
-  if (bh) { bh.held = true; bh.g = clamp(bt, .3, .92); tw.h = bh; sfx.steel(); buzz(10, true); } return !!bh;
+  if (bh) { bh.held = true; bh.g = clamp(bt, .3, .92); tw.h = bh; sfx.steel(); feel.touch(); } return !!bh;
 }
 function stepHairs(dt) {
   for (const h of hairs) {
     if (h.out) { if (!h.held && h.fall > 0) { h.fall -= dt; h.y += 22 * dt; h.x += Math.sin(T * 5) * 4 * dt; } h.tent *= Math.exp(-dt * 10); continue; }
     if (h.held) {
       const Lg = h.L * h.g, dx = tw.x - h.rx, dy = tw.y - h.ry, d = hyp(dx, dy), ex = d - Lg; h.tent = clamp(ex, 0, 26);
-      if (ex > 0) { h.tug += dt * clamp(ex / 16, 0, 1.6) / h.str * (.55 + .45 * Math.max(0, Math.cos(Math.atan2(dy, dx) - h.a))); if (rnd() < dt * 26) sfx.creak(.35 + h.tug * .3, h.tug); if (h.tug > .5 && rnd() < dt * 14) buzz(6); }
+      if (ex > 0) { h.tug += dt * clamp(ex / 16, 0, 1.6) / h.str * (.55 + .45 * Math.max(0, Math.cos(Math.atan2(dy, dx) - h.a))); if (rnd() < dt * 26) sfx.creak(.35 + h.tug * .3, h.tug); feel.tug(h.tug); }
       else h.tug = Math.max(0, h.tug - dt * .6);
       const u = d || 1, k = h.tent * .34; h.x = h.rx + dx / u * k; h.y = h.ry + dy / u * k;
-      if (h.tug >= 1) { h.out = true; h.held = false; h.fall = 0; stat.hairs++; sfx.pluck(); buzz(32, true); if (!RM) shake = 1.6; h.oa = Math.atan2(dy, dx); h.x = tw.x - Math.cos(h.oa) * Lg; h.y = tw.y - Math.sin(h.oa) * Lg; h.carry = true; h.fa = h.oa; h.c *= .6;
+      if (h.tug >= 1) { h.out = true; h.held = false; h.fall = 0; stat.hairs++; sfx.pluck(); feel.snap(); if (!RM) shake = 1.6; h.oa = Math.atan2(dy, dx); h.x = tw.x - Math.cos(h.oa) * Lg; h.y = tw.y - Math.sin(h.oa) * Lg; h.carry = true; h.fa = h.oa; h.c *= .6;
         film(h.rx, h.ry, 9, 0, .02, 0, .5); film(h.rx, h.ry, 2.2, 0, .85, .3, 0); film(h.rx, h.ry, 1.5, 0, .7, .2, 0); h.dot = 1; drawGoals(); say(stat.hairs === 1 ? 'Root and all.' : ''); }
     } else { h.tent *= Math.exp(-dt * 14); h.x += (h.rx - h.x) * .2; h.y += (h.ry - h.y) * .2; h.tug = Math.max(0, h.tug - dt); }
   }
@@ -520,7 +564,7 @@ function advise(dt) { // speak up about technique, sparingly
 function frame(real) {
   if (slowT > 0) { slowT -= real; } else slow += (1 - slow) * (1 - Math.exp(-real * 6));
   let d = Math.min(real, .05) * slow; const h = 1 / 100, n = Math.max(1, Math.ceil(d / h)); for (let i = 0; i < n; i++) step(d / n);
-  sfx.ooze(oozeNow, oozeWet, real); sfx.wipe(pad.on ? pad.v * .5 : 0); advise(real);
+  sfx.ooze(oozeNow, oozeWet, real); if (hand.on || loop.on) feel.ooze(oozeNow); feel.frame(); sfx.wipe(pad.on ? pad.v * .5 : 0); advise(real);
   shake *= Math.exp(-real * 9); cam.kick *= Math.exp(-real * 5);
   if (pan.on || Math.abs(cam.vx) + Math.abs(cam.vy) > 2) { if (!pan.on) { cam.tx += cam.vx * real; cam.ty += cam.vy * real; const k = Math.exp(-real * 4.5); cam.vx *= k; cam.vy *= k; } clampCam(); cam.x = cam.tx; cam.y = cam.ty; }
   if (pad.on || tw.on) edge(real);
@@ -626,8 +670,9 @@ function pinch(start) {
   hand.ox = clamp((A.x + Z.x) / 2 - b.x, -b.R, b.R) * .6; hand.oy = clamp((A.y + Z.y) / 2 - b.y, -b.R, b.R) * .6; hand.off = hyp(hand.ox, hand.oy) / .6;
   const c = (hand.peak - m.d) / (hand.peak * .36); hand.raw = clamp(.18 + c * 1.05, 0, 1.25);
 }
-cv.addEventListener('pointerdown', e => {
-  e.preventDefault(); sfx.start(); try { cv.setPointerCapture(e.pointerId); } catch { } pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); lastPt = pts.get(e.pointerId); const p = toWorld(e.clientX, e.clientY), touch = e.pointerType === 'touch';
+const hit = feel.hit;
+hit.addEventListener('pointerdown', e => {
+  sfx.start(); if (!IOS) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { } } pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); lastPt = pts.get(e.pointerId); const p = toWorld(e.clientX, e.clientY), touch = e.pointerType === 'touch';
   if (pts.size === 2) {
     const m = mid(), c = toWorld(m.x, m.y);
     if (tool === 'fingers') { const b = hand.on ? hand.b : nearSpot(c, 1.6); if (b && hyp(b.x - c.x, b.y - c.y) < Math.max(30, b.R * 2)) { if (!hand.on) press(b, 'pinch'); hand.mode = 'pinch'; hand.push = 0; pinch(true); pan.on = false; return; } }
@@ -644,12 +689,14 @@ cv.addEventListener('pointerdown', e => {
   } else { pad.on = true; pad.lift = touch ? 26 / scale() : 0; pad.x = pad.lx = p.x; pad.y = pad.ly = p.y - pad.lift; pad.a = rr(-.4, .4); return; }
   startPan(e.clientX, e.clientY);
 });
-cv.addEventListener('pointermove', e => {
-  const q = pts.get(e.pointerId); if (!q) return; q.x = e.clientX; q.y = e.clientY; lastPt = q; const p = toWorld(e.clientX, e.clientY);
+hit.addEventListener('pointermove', e => {
+  const q = pts.get(e.pointerId); if (!q) return;
+  if (hand.on) { hand.trav += hyp(e.clientX - q.x, e.clientY - q.y); const h = hand.b.heads.find(o => !o.ot); if (h && hand.trav > lerp(10, 5, h.tn)) { hand.trav = 0; feel.drag(h.tn); } } // pushing in, you feel the tissue catch
+  q.x = e.clientX; q.y = e.clientY; lastPt = q; const p = toWorld(e.clientX, e.clientY);
   if (pts.size >= 2) { if (hand.on && hand.mode === 'pinch') pinch(); else if (pan.on) { const m = mid(); movePan(m.x, m.y); } return; }
   if (pan.on) return movePan(e.clientX, e.clientY);
   if (hand.on && hand.mode === 'hold') { // drag round to turn, push in to press harder
-    const b = hand.b, bx = (b.x - cam.x) * scale() + vw / 2, by = (b.y - cam.y) * scale() + vh / 2, dx = q.x - bx, dy = q.y - by, d = hyp(dx, dy), mv = hyp(q.x - q.x0, q.y - q.y0); if (mv > 9 && d > 22) { const a = Math.atan2(hand.ay, hand.ax); let t = Math.atan2(dy, dx) - a; t = Math.atan2(Math.sin(t), Math.cos(t)); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; const n = a + t * .25; hand.ax = Math.cos(n); hand.ay = Math.sin(n); hand.push = clamp((hyp(q.x0 - bx, q.y0 - by) - d) / 90, -.35, .25); }
+    const b = hand.b, bx = (b.x - cam.x) * scale() + vw / 2, by = (b.y - cam.y) * scale() + vh / 2, dx = q.x - bx, dy = q.y - by, d = hyp(dx, dy), mv = hyp(q.x - q.x0, q.y - q.y0); if (mv > (e.pointerType === 'touch' ? 4 : 9) && d > 22) { const a = Math.atan2(hand.ay, hand.ax); let t = Math.atan2(dy, dx) - a; t = Math.atan2(Math.sin(t), Math.cos(t)); if (Math.abs(t) > Math.PI / 2) t -= Math.sign(t) * Math.PI; const n = a + t * .25; hand.ax = Math.cos(n); hand.ay = Math.sin(n); hand.push = clamp((hyp(q.x0 - bx, q.y0 - by) - d) / 90, -.35, .25); }
   }
   if (loop.on) { loop.x = p.x; loop.y = p.y - loop.lift / scale(); }
   if (tw.on) { tw.x = p.x; tw.y = p.y - tw.lift; if (tw.h) { const h = tw.h, a = Math.atan2(tw.y - h.ry, tw.x - h.rx); tw.a += Math.atan2(Math.sin(a * .35 + .65 - tw.a), Math.cos(a * .35 + .65 - tw.a)) * .08; if (h.out) { h.oa += .0; } } else grab(tw.x, tw.y); }
@@ -660,10 +707,10 @@ function up(e) {
   if (pts.size === 1 && (pan.on || hand.mode === 'pinch' && hand.on)) { release(); if (pan.on) { const q = [...pts.values()][0]; pan.x = q.x; pan.y = q.y; } return; }
   if (pts.size) return; release(); pan.on = false; if (performance.now() - pan.t > 90) cam.vx = cam.vy = 0; loop.on = false; pad.on = false; if (tw.on) { tw.on = false; letGo(); } lastPt = null;
 }
-for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(n, up);
-for (const n of ['touchstart', 'touchmove', 'gesturestart']) cv.addEventListener(n, e => e.preventDefault(), { passive: false });
-cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('wheel', e => { e.preventDefault(); if (hand.on) return; cam.tz = 1; cam.tx += (e.shiftKey ? e.deltaY : e.deltaX) / scale(); cam.ty += (e.shiftKey ? 0 : e.deltaY) / scale(); clampCam(); }, { passive: false });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hit.addEventListener(n, up);
+for (const n of IOS ? ['gesturestart'] : ['touchstart', 'touchmove', 'gesturestart']) hit.addEventListener(n, e => e.preventDefault(), { passive: false });
+hit.addEventListener('contextmenu', e => e.preventDefault());
+hit.addEventListener('wheel', e => { e.preventDefault(); if (hand.on) return; cam.tz = 1; cam.tx += (e.shiftKey ? e.deltaY : e.deltaX) / scale(); cam.ty += (e.shiftKey ? 0 : e.deltaY) / scale(); clampCam(); }, { passive: false });
 addEventListener('blur', () => { pts.clear(); release(); pan.on = loop.on = pad.on = tw.on = false; letGo(); });
 addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || !$('how').hidden || !$('end').hidden) { if (e.key === 'Escape' && !$('how').hidden) toggleHow(false); return; } const k = { 1: 'fingers', 2: 'loop', 3: 'tweezers', 4: 'pad' }[e.key]; if (k) setTool(k, true); const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { cam.tz = 1; cam.tx += d[0] * 90; cam.ty += d[1] * 90; clampCam(); } });
 
@@ -708,10 +755,11 @@ $('how').addEventListener('click', e => { if (e.target.id === 'how') toggleHow(f
 $('next').addEventListener('click', () => newPatch(patch + 1)); $('skip').addEventListener('click', () => { toggleHow(false); newPatch(patch + 1); });
 const showSnd = () => { $('snd').setAttribute('aria-pressed', sfx.on); $('sndOn').toggleAttribute('hidden', !sfx.on); $('sndOff').toggleAttribute('hidden', sfx.on); }; $('snd').addEventListener('click', () => { sfx.toggle(); showSnd(); }); showSnd();
 const showG = () => { $('guides').setAttribute('aria-pressed', guides); $('guides').textContent = guides ? 'Guides on' : 'Guides off'; }; $('guides').addEventListener('click', () => { guides = !guides; store.set('guides', guides); showG(); }); showG();
+$('feelRow').hidden = feel.mode === 'none' || !navigator.maxTouchPoints; $('feelOn').checked = feel.on; if (!IOS) $('feelOn').removeAttribute('switch'); $('feelOn').addEventListener('change', e => { feel.set(e.target.checked); if (e.target.checked && !IOS) feel.freed(.5); });
 
 /* ------------------------------------------------------------------ run */
 pad.init(); pad.edge(); const dev = location.hash === '#dev'; let last = 0, slowF = 0, okF = 0;
-function begin(d) { const n = d && d.patch || (dev ? 1 : store.get('patch', 1)); newPatch(clamp(n | 0, 1, 9999)); setTimeout(() => say('Press beside the spot and hold. Let go, then go again.'), 500); if (!dev) requestAnimationFrame(tick); }
+function begin(d) { const n = d && d.patch || (dev ? 1 : store.get('patch', 1)); newPatch(clamp(n | 0, 1, 9999)); setTimeout(() => say(feel.mode === 'none' ? 'Press beside the spot and hold. Let go, then go again.' : 'Press beside the spot, push in and hold. Let go, then go again.'), 500); if (!dev) requestAnimationFrame(tick); }
 function tick(t) {
   requestAnimationFrame(tick); const ms = last ? t - last : 16; last = t; if (document.hidden) return;
   if (ms > 24 && ms < 200) slowF++; else okF++; if (slowF + okF > 90) { if (slowF > 55 && quality > .8) { quality = Math.max(.8, quality * .82); resize(); } slowF = okF = 0; } // keep it smooth on older phones

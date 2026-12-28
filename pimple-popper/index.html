@@ -51,6 +51,11 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 .ghost{min-height:48px;border-radius:15px;box-shadow:0 0 0 1px var(--rim) inset}
 #fail{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:#d9a78c;font-size:17px}
+#feel{position:fixed;inset:0;overflow:hidden;contain:strict;touch-action:none;-webkit-tap-highlight-color:transparent}
+#feel input{-webkit-appearance:none;appearance:none;position:absolute;margin:0;padding:0;border:0;opacity:0}
+.opt{display:flex;align-items:center;justify-content:space-between;padding:0 16px;margin-bottom:8px;cursor:pointer}
+.opt input{margin:0;accent-color:var(--glove)}
+.opt input:not([switch]){width:22px;height:22px}
 #hap{position:fixed;left:-99px;top:0;opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #how .big{position:sticky;bottom:0;box-shadow:0 -10px 12px 2px #fbfdfd,0 24px 0 4px #fbfdfd}
@@ -59,6 +64,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 <body>
 <canvas id="skin" aria-label="Close-up skin. Press beside a spot and hold to squeeze it."></canvas>
 <canvas id="over" aria-hidden="true"></canvas>
+<div id="feel" aria-hidden="true" hidden><input type="checkbox" switch tabindex="-1"></div>
 <header>
   <button class="tray round" id="help" aria-label="How to play and options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.1c-1.1.6-1.6 1.2-1.6 2.4"/><path d="M12 18.2v.1"/></svg></button>
   <div class="tray" id="goals" role="group" aria-label="Goals. Tap one to jump to the next."></div>
@@ -75,10 +81,11 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
 </footer>
 <section class="sheet" id="how" hidden><div class="tray" role="dialog" aria-labelledby="howT">
   <h1 id="howT">Pore decisions</h1>
-  <p><b>Squeeze.</b> Press beside a spot and hold. Where you press sets the angle and depth. A two-finger pinch works too.</p>
+  <p><b>Squeeze.</b> Press beside a spot and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
   <p><b>Technique.</b> Pinch across the long side. Go wider for deep ones. Short, steady pulses beat one long push.</p>
   <p><b>Tools.</b> Loop for blackheads and stubborn plugs. Tweezers for hairs: grab, then pull. Pad to wipe, usually twice. Tap Pad again for a fresh one.</p>
   <p><b>Moving.</b> Drag bare skin, or tap a goal at the top to jump to the next one.</p>
+  <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
   <div class="row"><button class="ghost" id="guides" aria-pressed="true">Guides on</button><button class="ghost" id="skip">New patch</button></div>
   <button class="big" id="howX">Back to it</button>
 </div></section>
