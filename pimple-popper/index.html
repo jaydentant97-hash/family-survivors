@@ -105,10 +105,11 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <p><b>Big ones</b> are under pressure. Pinch across the long side with short, steady pulses, and let go in between. The more pressure you build, the harder they go. They spit through the weak spot as they tighten, then blow. A strong one hits the mirror.</p>
   <p><b>Massive ones</b> have small heads round a crater. Pop those first, one at a time, then lean on the crater until it erupts. Drag the core out with the tweezers. Tap <b>Replay</b> afterwards to watch it go in slow motion.</p>
   <p><b>Splutter.</b> After it blows, keep squeezing. It jams and spits, jams and spits, until it runs dry, and you feel every spit. Press harder to throw it further, and turn your fingers to aim it.</p>
+  <p><b>Second pockets.</b> Some big ones are not empty when they look it. If a firm lump stays to one side, press it from its far side and it goes again, harder.</p>
   <p><b>Knife.</b> Draw it across a cyst or pimple to open it, then press beside the cut to squeeze it out. Pale cysts are sealed and only open this way. Squeeze one tight first, then cut, and it all goes at once.</p>
   <p><b>Cores and sacs.</b> The last thing out gets stuck in the opening. Pick up the <b>tweezers</b>, grab the end and drag slowly. It stretches, creeps, then slides out whole. Watch the ring: if it fills, it snaps and you grab again. Tweezers pull thick strands too.</p>
   <p><b>Tools.</b> Loop pops small ones and helps with a stubborn core. Pad to wipe. Tap Pad again for a fresh one.</p>
-  <p><b>Moving.</b> Swipe the skin, or tap a goal at the top to jump to the next one. <b>Reset</b> swaps in a fresh random set.</p>
+  <p><b>Moving.</b> Swipe the skin, or tap a goal at the top to jump to the next one. <b>Reset</b> swaps in a fresh random set. With headphones on, every sound comes from where it happens.</p>
   <label class="ghost opt" id="feelRow">Vibration <input type="checkbox" switch id="feelOn"></label>
   <div class="row"><button class="ghost" id="guides" aria-pressed="true">Guides on</button><button class="ghost" id="skip">Next patch</button></div>
   <button class="big" id="howX">Back to it</button>
@@ -244,10 +245,11 @@ void main(){
 <script type="x-shader" id="fsSkin">#version 300 es
 precision highp float;precision highp int;
 layout(location=0) out vec4 o0; // slope x y, blood, bruise
-layout(location=1) out vec4 o1; // tight pale core crease
+layout(location=1) out vec4 o1; // tight pale pus crease
 uniform vec4 uFm;uniform sampler2D tBase,tFilm;uniform vec2 uGo,uView,uCam,uWorld,uTone;uniform float uSc;
 uniform int uN,uHn;
 uniform vec4 uB0[16],uB1[16],uB2[16]; // x y R height | red tight purple seed | cos sin aspect pale
+uniform vec4 uB3[16];                 // what lies under the skin: x y, ten times its radius plus how much shows, lift
 uniform vec4 uH0[18],uH1[18];         // x y r white | open - bulge tension (contents left, once open)
 uniform vec4 uH2[18],uH3[18];         // tear angle, half length, half width, thinness | weak point x y, peel, seed
 uniform vec4 uF[2];uniform vec4 uD;   // finger x y press sigma | drag vectors
@@ -286,6 +288,7 @@ float macro(vec2 p){
     float r=rad(i,e),a=max(0.,1.-r*r),rf=away(r,R);
     a=mix(a,a*(2.-a),min(uB2[i].w,1.)); /* a sac pushes up a rounder dome */ float g=clamp((R-82.)/60.,0.,1.),lump=1.;if(g>0.&&a>.01){vec2 k=mat2(.8,.6,-.6,.8)*e*.021+uB1[i].w*50.;k+=(vec2(vn(k*1.7+3.),vn(k*1.7+41.))-.5)*.7;lump+=g*(.52*(vn(k)-.5)+.14*(vn(k*2.3+9.)-.5));}
     h+=uB0[i].w*(.80*mix(a*sqrt(a),a*a,g*.8)*lump+.27*exp(-rf*rf*1.15)); /* a massive one swells out of the skin around it */
+    vec4 f=uB3[i];if(f.w>.05){vec2 k=(q-f.xy)*10./floor(f.z);float d=dot(k,k);if(d<6.)h+=f.w*exp(-d*1.25);}
   }
   for(int i=0;i<uHn;i++){
     vec4 a=uH0[i],b=uH1[i];vec2 e=q-a.xy;float d=length(e)/a.z;if(d>3.2)continue;
@@ -306,11 +309,11 @@ void main(){
   vec2 uv=gl_FragCoord.xy*uGo,p=uCam+(vec2(uv.x,1.-uv.y)-.5)*uView/uSc,q=p-disp(p);
   float h0=macro(p);vec2 mg=vec2(macro(p+vec2(.55,0)),macro(p+vec2(0,.55)))-h0;mg/=.55;
   vec4 B=texture(tBase,q/uWorld);
-  float pale=0.,hem=uTone.y*(.45+1.1*B.r)+B.b*.045,pur=B.b*.075,tight=0.,core=0.;
+  float pale=0.,hem=uTone.y*(.45+1.1*B.r)+B.b*.045,pur=B.b*.075,tight=0.,pus=0.;
   for(int i=0;i<uN;i++){
     vec2 e=q-uB0[i].xy;float R=uB0[i].z;if(dot(e,e)>R*R*12.)continue;
     float r=rad(i,e)+.14*(B.r-.5),rf=away(r,R),ld=away(length(e)/R,R),fd=1.-smoothstep(6.,12.,ld*ld);vec4 b=uB1[i];
-    float c=smoothstep(1.22,.35,r);core=max(core,c);
+    float c=smoothstep(1.22,.35,r);
     hem+=b.x*(.95*c+fd*(.60*exp(-rf*rf*.62)+.20*exp(-rf*rf*.22)));
     pur+=b.z*(.8*c+fd*.5*exp(-rf*rf*.5));
     if(R>95.){ // veins crowd round the foot of a massive one
@@ -319,13 +322,15 @@ void main(){
       if(c>.01){float k=soft(q*.025,b.w*70.);hem+=k*1.9*c*g;pur+=smoothstep(.05,-.35,k)*.20*c*g;} }
     float t=b.y*smoothstep(1.05,.2,r);tight=max(tight,t);hem*=1.-.36*t;
     float pl=uB2[i].w*smoothstep(1.12,.30,r);pale=max(pale,pl);hem*=1.-.34*min(pl,1.);
+    vec4 f=uB3[i];float w=fract(f.z);if(w>.005&&r<1.12){ // it shows through as a cloud that slides about, and the skin over it is drawn thin
+      vec2 k=(q-f.xy)*10./floor(f.z);float d=dot(k,k);if(d<2.5){float n=soft((q-f.xy)*.075,b.w*31.)+.5*(vn((q-f.xy)*.21+b.w*57.)-.5);w*=smoothstep(1.65,.0,d+n*1.15)*smoothstep(1.12,.72,r);pus=max(pus,w);tight=max(tight,.75*w*smoothstep(1.1,.0,d));} }
   }
   float en,fr=fold(p,en);
   hem+=en*(1.-fr)*1.0+texture(tFilm,p*uFm.zw+uFm.xy).a*.95;
   float bl=clamp(uF[0].z*.10,0.,1.)*g2(p-uF[0].xy,uF[0].w*.6)+clamp(uF[1].z*.10,0.,1.)*g2(p-uF[1].xy,uF[1].w*.6);
   if(uRing.w>.01){float d=length(p-uRing.xy);bl+=uRing.w*.7*exp(-(d-uRing.z)*(d-uRing.z)/14.);}
-  hem*=1.-.80*min(bl,1.);
-  o0=vec4(mg,hem,pur);o1=vec4(tight*.5,pale*.5,core,en*(1.-fr)*.6);
+  hem*=(1.-.80*min(bl,1.))*(1.-.42*pus);
+  o0=vec4(mg,hem,pur);o1=vec4(tight*.5,pale*.5,pus,en*(1.-fr)*.6);
 }</script>
 <script type="x-shader" id="fsDim">#version 300 es
 precision highp float;uniform sampler2D tP;uniform vec2 uGo,uView,uKP;uniform float uSc;out vec4 o; // the soft shade that paste throws: on skin, round its edges, and on its own coils
@@ -398,11 +403,12 @@ void main(){
   vec2 mi=mix(s1,s2,bm);float cav=mix(d1.b,d2.b,bm),po=mix(d1.a,d2.a,bm);
   vec3 F=texture(tFilm,p*uFm.zw+uFm.xy).rgb;
   // pigment
-  float mel=uTone.x*(.55+1.5*B.g)+smoothstep(.55,.95,B.g)*.9,hem=G0.z,pur=G0.w,tight=G1.x*2.,pale=G1.y*2.,core=G1.z,cr=G1.w/.6;
+  float mel=uTone.x*(.55+1.5*B.g)+smoothstep(.55,.95,B.g)*.9,hem=G0.z,pur=G0.w,tight=G1.x*2.,pale=G1.y*2.,pus=G1.z,cr=G1.w/.6,core=max(smoothstep(.55,1.25,G0.z),min(pale,1.));
   hem+=po*.35*(1.-tight);
   vec3 alb=vec3(.93,.78,.665)*exp(-mel*vec3(.75,.95,1.15)-hem*vec3(.13,.98,.86)-pur*vec3(.52,.80,.40));
   alb*=mix(1.,.80+.20*cav,.75*(1.-tight*.7))*(1.-.34*po*(1.-tight));
   alb=mix(alb,alb*vec3(1.05,1.07,1.03)+vec3(.085,.080,.055)*(.35+dot(alb,vec3(.33))),min(pale,1.5)*.62); // skin drawn thin and pale over a sac
+  alb=mix(alb,vec3(.97,.755,.46)*(.86+.14*cav),pus*.60); // what lies under it shows through
   // heads and openings
   float gl=0.,hole=0.,mk=1.-.72*tight;
   for(int i=0;i<uHn;i++){
