@@ -7,7 +7,7 @@ const W = 1080, H = 2000, TAU = Math.PI * 2, MM = 0.1;      // 1 world unit is a
 const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
 const lerp = (a, b, t) => a + (b - a) * t;
 const ss = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
-const hyp = Math.hypot;
+const hyp = (a, b) => Math.sqrt(a * a + b * b), dev = location.hash === '#dev';
 let seed = (Date.now() ^ 0x5bd1e995) >>> 0;
 const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const rr = (a, b) => a + (b - a) * rnd();
@@ -176,17 +176,20 @@ const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPrefer
 const floatOK = gl && (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
 if (!gl || !floatOK) { $('fail').hidden = false; throw new Error('WebGL2 with float targets is needed'); }
 const src = id => $(id).textContent;
-function prog(vs, fs) {
+const UNIT = { tDet: 0, tBase: 1, tP: 2, tW: 3, tFilm: 4, tNz: 5, tG0: 6, tG1: 7, tS: 8, tM: 9, tB: 10, tD: 11, tL: 12 }; // every texture keeps its own place, so nothing is bound twice
+function prog(vs, fs, def) {
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, src(vs)], [gl.FRAGMENT_SHADER, src(fs)]]) {
-    const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    const o = gl.createShader(t); gl.shaderSource(o, s[0] === '#' ? s : `#version 300 es\n#define ${def}\n` + s); gl.compileShader(o);
     if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(vs + '/' + fs + ': ' + gl.getShaderInfoLog(o)); gl.attachShader(p, o);
   }
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i), k = a.name.replace('[0]', ''); u[k] = gl.getUniformLocation(p, a.name); }
+  gl.useProgram(p); for (const k in UNIT) if (u[k]) gl.uniform1i(u[k], UNIT[k]);
   return { p, u };
 }
+gl.activeTexture(gl.TEXTURE15); // new textures are made here, out of the way of the rest
 function target(w, h, float, mip) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   const lv = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
@@ -196,19 +199,26 @@ function target(w, h, float, mip) {
   const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); return { t, f, w, h };
 }
-const drop = o => { if (o) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } };
-const PM = prog('vsFull', 'fsMain'), PP = prog('vsSprite', 'fsPaste'), PW = prog('vsSprite', 'fsWet'), PF = prog('vsSprite', 'fsFilm'), PD = prog('vsFull', 'fsDetail'), PB = prog('vsFull', 'fsBase'), PC = prog('vsFull', 'fsFlat'), PG = prog('vsFull', 'fsGlass');
+const drop = o => { if (o) { gl.deleteTexture(o.t); if (o.t2) gl.deleteTexture(o.t2); gl.deleteFramebuffer(o.f); } };
+function pair(w, h) { // two pictures drawn at once: shape and flush in one, the rest in the other
+  const a = target(w, h, true), b = target(w, h); gl.deleteFramebuffer(b.f); gl.bindFramebuffer(gl.FRAMEBUFFER, a.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, b.t, 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); a.t2 = b.t; return a;
+}
+function bind(k, t) { gl.activeTexture(gl.TEXTURE0 + UNIT[k]); gl.bindTexture(gl.TEXTURE_2D, t); gl.activeTexture(gl.TEXTURE15); }
+const PM = [0, 1].map(k => prog('vsFull', 'fsMain', 'MUCK ' + k)), PS = prog('vsFull', 'fsSkin'), PX = prog('vsFull', 'fsDim'), PH = prog('vsFull', 'fsHalf'), PL = prog('vsFull', 'fsMirror'), PZ = prog('vsFull', 'fsGlint'), PG = [0, 1].map(k => prog('vsFull', 'fsShow', 'GLASS ' + k)), PP = prog('vsSprite', 'fsPaste'), PW = prog('vsSprite', 'fsWet'), PF = prog('vsSprite', 'fsFilm'), PD = prog('vsFull', 'fsDetail'), PB = prog('vsFull', 'fsBase'), PC = prog('vsFull', 'fsFlat');
+const mix32 = (a, i, n, k) => { for (n += i; i < n; i++) k = Math.imul(k ^ a[i], 0x01000193) + (k >>> 15) | 0; return k; }; // a fingerprint, to tell whether anything has changed
 class Batch {
   constructor(max) {
-    this.max = max; this.a = new Float32Array(max * 12); this.n = 0; this.b = gl.createBuffer(); this.v = gl.createVertexArray();
+    this.max = max; this.a = new Float32Array(max * 12); this.i = new Int32Array(this.a.buffer); this.n = 0; this.b = gl.createBuffer(); this.v = gl.createVertexArray();
     gl.bindVertexArray(this.v); gl.bindBuffer(gl.ARRAY_BUFFER, this.b); gl.bufferData(gl.ARRAY_BUFFER, this.a.byteLength, gl.DYNAMIC_DRAW);
     for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(i, 1); }
     gl.bindVertexArray(null);
   }
-  add(...v) { if (this.n < this.max) this.a.set(v, this.n++ * 12); }
+  add(x, y, r, h, asp, ang, c, d, e, f, g, k) { if (this.n >= this.max) return; const a = this.a, o = this.n++ * 12; a[o] = x; a[o + 1] = y; a[o + 2] = r; a[o + 3] = h; a[o + 4] = asp; a[o + 5] = ang; a[o + 6] = c; a[o + 7] = d; a[o + 8] = e; a[o + 9] = f; a[o + 10] = g; a[o + 11] = k; }
+  sum(k) { return mix32(this.i, 0, this.n * 12, k ^ this.n); }
   draw(pr, uv) {
     if (!this.n) return; gl.useProgram(pr.p); gl.uniform4fv(pr.u.uV, uv); gl.bindVertexArray(this.v); gl.bindBuffer(gl.ARRAY_BUFFER, this.b);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.a.subarray(0, this.n * 12)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); gl.bindVertexArray(null);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.a, 0, this.n * 12); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); gl.bindVertexArray(null);
   }
 }
 const bP = new Batch(5200), bW = new Batch(900), bFa = new Batch(1400), bFs = new Batch(900), bG = new Batch(2800);
@@ -216,16 +226,24 @@ const FS = 1.5, tFilm = target(W * FS, H * FS), tBase = target(W, H);
 const DS = 1024, tDet = target(DS, DS, false, true);
 gl.bindFramebuffer(gl.FRAMEBUFFER, tDet.f); gl.viewport(0, 0, DS, DS); gl.useProgram(PD.p); gl.uniform1f(PD.u.uSize, DS); gl.drawArrays(gl.TRIANGLES, 0, 3);
 gl.bindTexture(gl.TEXTURE_2D, tDet.t); gl.generateMipmap(gl.TEXTURE_2D);
-let tP, tW, tS, vw = 1, vh = 1, dpr = 1, rs = 1, sc0 = 1;
-let quality = clamp(devicePixelRatio || 1, 1, 2);
+{ // the noise the shaders look up
+  const N = 64, a = new Uint8Array(N * N * 2), fr = x => x - Math.floor(x), h1 = (x, y) => { let a = fr(x * .1031), b = fr(y * .1031), c = a; const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fr((a + b) * c); };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { a[(y * N + x) * 2] = h1(x, y) * 255; a[(y * N + x) * 2 + 1] = h1(x + 150, y + 90) * 255; }
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, N, N); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RG, gl.UNSIGNED_BYTE, a); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); bind('tNz', t); bind('tFilm', tFilm.t); bind('tBase', tBase.t); bind('tDet', tDet.t);
+}
+/* The skin is drawn off screen in two steps: its shape and flush at half size, for they are smooth, then the fine detail over that.
+   Only the parts that changed are drawn again. How finely it is drawn follows what the phone can keep up with. */
+let tP, tW, tG, tS, tM, tB, tD, tL, vw = 1, vh = 1, dpr = 1, rs = 1, rw = 1, rh = 1, sc0 = 1, stale = true;
+let quality = clamp(store.get('sharp', 2), .9, clamp(devicePixelRatio || 1, 1, 2));
 function resize() {
-  const w0 = vw, h0 = vh; vw = Math.max(1, innerWidth); vh = Math.max(1, innerHeight); if (resize.on) for (const g of [...glass, ...shots]) { g.x *= vw / w0; g.y *= vh / h0; } dpr = clamp(devicePixelRatio || 1, 1, 2); rs = quality;
-  cv.width = Math.round(vw * rs); cv.height = Math.round(vh * rs); ov.width = Math.round(vw * dpr); ov.height = Math.round(vh * dpr);
-  drop(tP); drop(tW); tP = target(cv.width, cv.height, true); tW = target(cv.width >> 1, cv.height >> 1, true);
-  if (tS) gl.deleteTexture(tS); tS = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tS); gl.texStorage2D(gl.TEXTURE_2D, 4, gl.RGB8, Math.max(8, cv.width), Math.max(8, cv.height)); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const w0 = vw, h0 = vh; vw = Math.max(1, innerWidth); vh = Math.max(1, innerHeight); if (resize.on) for (const g of [...glass, ...shots]) { g.x *= vw / w0; g.y *= vh / h0; } dpr = clamp(devicePixelRatio || 1, 1, 2);
+  const w = cv.width = ov.width = Math.round(vw * dpr), h = cv.height = ov.height = Math.round(vh * dpr), w2 = Math.ceil(w / 2), h2 = Math.ceil(h / 2);
+  for (const t of [tP, tW, tG, tS, tM, tB, tD, tL]) drop(t); tD = target(w2, h2); tL = target(w, h); tP = target(w, h, true); tM = target(w, h, true); tS = target(w, h); tW = target(w2, h2, true); tG = pair(w2, h2); tB = target(Math.ceil(w / 4), Math.ceil(h / 4));
+  bind('tP', tP.t); bind('tM', tM.t); bind('tS', tS.t); bind('tW', tW.t); bind('tG0', tG.t); bind('tG1', tG.t2); bind('tB', tB.t); bind('tD', tD.t); bind('tL', tL.t); stale = true;
   sc0 = Math.max(vw / W, vh / H, Math.min(vw / 390, vh / 800, 1.7), .8);
 }
-resize(); addEventListener('resize', () => { resize.on = 1; resize(); clampCam(); });
+resize(); addEventListener('resize', () => { resize.on = 1; resize(); clampCam(); }); for (const k of ['visibilitychange', 'pageshow']) addEventListener(k, () => { stale = true; });
 
 /* ------------------------------------------------------------------ world state */
 const TONES = [[.17, .29], [.36, .27], [.66, .28], [1.08, .31], [1.65, .36], [2.25, .40]];
@@ -304,7 +322,7 @@ function newPatch(n, mix) { // mix: a reset, so the numbers and the spot in the 
   for (let c = 0; c < (up > 1 ? 5 : 4); c++) { const at = c ? rr(0, .7) : .9, t = rr(55, 90); for (const b of crop('mini', c ? 5 : 6, 54, 37)) { b.ripe = at + rr(0, .08); b.rip = t; } }
   for (const t of [...many('white', 8 + up), ...many('mini', 7 + up)]) { const q = find(ROOM[t], t === 'mini' ? 60 : 84); if (q) add(t, ...q); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, tBase.f); gl.viewport(0, 0, W, H); gl.useProgram(PB.p); gl.uniform1f(PB.u.uSeed, rr(1, 60)); gl.disable(gl.BLEND); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); stale = true; filmHot = 0;
   cam.x = cam.tx = B[0].x; cam.y = cam.ty = B[0].y; cam.z = cam.tz = B[0].huge ? fitZ(B[0]) : 1; clampCam(); cam.x = cam.tx; cam.y = cam.ty;
   setTool('fingers'); drawGoals(true); $('end').hidden = true; sayT = 0; $('coach').classList.add('off');
 }
@@ -659,6 +677,7 @@ function pool(dt) {
     if (m) { m.r = Math.min(13, Math.cbrt(m.r ** 3 + o.r ** 3 * (out ? .8 : .4))); m.lump = Math.max(m.lump, .3); o.dead = 1; if (!out) seen--; } else { const k = cx * 4096 + cy; G.has(k) ? G.get(k).push(o) : G.set(k, [o]); }
   }
 }
+const near_ = [], headOf = new Int32Array((Math.ceil(W / 14) + 2) * (Math.ceil(H / 14) + 3)); let nextOf = new Int32Array(512);
 function stepBody(dt) {
   pool(dt);
   for (const o of body) {
@@ -681,10 +700,17 @@ function stepBody(dt) {
     const g = o.wet > .5 ? (o.r - 2.2) * 2.6 * ss(.5, 1, o.wet) : 0, k = Math.exp(-dt * 9); o.vx *= k; o.vy = o.vy * k + g * dt * 4; o.x += o.vx * dt; o.y += o.vy * dt; o.wet = Math.max(.40, o.wet - dt * .022);
   }
   if (over) { for (const o of body) if ((o.r -= dt * 6) < .6) o.dead = 1; for (const t of strands) t.n = t.n.filter(o => (o.r -= dt * 6) > .6); } // the last few bits go with the final wipe
-  if (body.some(o => o.dead)) { body = body.filter(o => !o.dead); links = links.filter(k => !k.a.dead && !(k.b && k.b.dead)); }
+  { let any = false; for (const o of body) if (o.dead) { any = true; break; } if (any) { body = body.filter(o => !o.dead); links = links.filter(k => !k.a.dead && !(k.b && k.b.dead)); } }
   // fresh cream crowds itself outward and settles into one mass
-  const L = body.filter(o => !o.air && o.age < 7).sort((a, b) => a.x - b.x); let big = 0; for (const o of L) if (o.r > big) big = o.r; // left to right, so each only meets those beside it
-  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (b.x - a.x > (a.r + big) * .52 + 2) break; if (a.own !== b.own) continue; const dx = a.x - b.x, dy = a.y - b.y, m = (a.r + b.r) * .52; if (Math.abs(dx) > m || Math.abs(dy) > m) continue; const l = hyp(dx, dy) || .01; if (l < m) { const k = (m - l) / l * .16; a.x += dx * k; a.y += dy * k; b.x -= dx * k; b.y -= dy * k; } }
+  const L = near_; let n = 0, big = 0; for (const o of body) if (!o.air && o.age < 7) { L[n++] = o; if (o.r > big) big = o.r; }
+  if (n > 1) { // each is dropped into a square and meets only those already in the squares round it
+    const C = Math.max(14, big * 1.05), w = Math.ceil(W / C) + 2; if (nextOf.length < n) nextOf = new Int32Array(n * 2); headOf.fill(-1);
+    for (let i = 0; i < n; i++) {
+      const a = L[i], c = (a.y / C | 0) * w + (a.x / C | 0) + w + 1;
+      for (let v = c - w; v <= c + w; v += w) for (let u = v - 1; u <= v + 1; u++) for (let j = headOf[u]; j >= 0; j = nextOf[j]) { const b = L[j], m = (a.r + b.r) * .52, dx = a.x - b.x; if (dx > m || dx < -m) continue; const dy = a.y - b.y; if (dy > m || dy < -m || a.own !== b.own) continue; const l = hyp(dx, dy) || .01; if (l < m) { const k = (m - l) / l * .16; a.x += dx * k; a.y += dy * k; b.x -= dx * k; b.y -= dy * k; } }
+      nextOf[i] = headOf[c]; headOf[c] = i;
+    }
+  }
   // sticky strings
   for (let i = links.length - 1; i >= 0; i--) {
     const k = links[i], a = k.a, b = k.pore ? poreOf(k.pore.b, k.pore.h) : k.b; const dx = b.x - a.x, dy = b.y - a.y, l = hyp(dx, dy); k.l = l;
@@ -932,7 +958,7 @@ function loopTarget() {
 /* ------------------------------------------------------------------ simulation step */
 function step(dt) {
   T += dt; oozeNow = 0; gushNow = 0; stepSqueeze(dt);
-  if (tool === 'loop') { loop.p += ((loop.on ? 1 : 0) - loop.p) * (1 - Math.exp(-dt * 9)); loopTarget(); } else { loop.on = false; loop.p *= .8; loop.tgt = null; }
+  if (tool === 'loop') { loop.p += ((loop.on ? 1 : 0) - loop.p) * (1 - Math.exp(-dt * 9)); loopTarget(); } else { loop.on = false; loop.p = loop.p < .001 ? 0 : loop.p * .8; loop.tgt = null; }
   for (const b of B) stepSpot(b, dt);
   tug(dt); for (const s of strands) stepStrand(s, dt); strands = strands.filter(s => s.n.length);
   stepWaves(dt); stepBody(dt); stepDrops(dt); pad.v *= Math.exp(-dt * 9);
@@ -951,12 +977,12 @@ function advise(dt) { // speak up about technique, sparingly
 function frame(real) {
   const d = Math.min(real, .05), h = 1 / 100, n = Math.max(1, Math.ceil(d / h)); for (let i = 0; i < n; i++) step(d / n);
   sfx.ooze(gushNow ? 0 : oozeNow, oozeWet, real); sfx.gush(gushNow, real); if (!gushNow && (hand.on || loop.on || twz.on && twz.ten < .12)) feel.ooze(oozeNow); feel.frame(); sfx.wipe(pad.on ? pad.v * .5 : 0); advise(real);
-  stepGlass(real); shake *= Math.exp(-real * 9); cam.kick *= Math.exp(-real * 9);
+  stepGlass(real); shake *= Math.exp(-real * 9); cam.kick *= Math.exp(-real * 9); if (cam.kick < 1e-4) cam.kick = 0; if (lean < 1e-4) lean = 0;
   if (pan.on || Math.abs(cam.vx) + Math.abs(cam.vy) > 2) { if (!pan.on) { cam.tx += cam.vx * real; cam.ty += cam.vy * real; const k = Math.exp(-real * 4.5); cam.vx *= k; cam.vy *= k; } clampCam(); cam.x = cam.tx; cam.y = cam.ty; }
   if (pad.on) edge(real);
   leanT = hand.on ? .55 : leanT - real; const hb = hand.b, hh = hb && leanT > 0 && !RM && !isMini(hb) && !hb.done && hb.heads.find(h => !h.ot || h.rt < .11 || h.gush && !h.gush.idle || h.q[0] && h.q[0].k === 'core'); lean += ((hh ? hh.ot && hh.q[0] && hh.q[0].k === 'core' ? .14 + .14 * hh.q[0].grip : (hb.huge ? .11 : .26) * ss(.45, 1, hh.tn) : 0) - lean) * (1 - Math.exp(-real * 4));
   if (hand.on && hb && !RM) shake = Math.max(shake, 1.7 * clamp(hb.R / 60) * Math.max(...hb.heads.map(h => h.jit))); // you strain, and the view trembles with you
-  const e = 1 - Math.exp(-real * 5.2); cam.x += (cam.tx - cam.x) * e; cam.y += (cam.ty - cam.y) * e; cam.z += (cam.tz * (1 + cam.kick + lean) - cam.z) * (1 - Math.exp(-real * 7));
+  const e = 1 - Math.exp(-real * 5.2); cam.x += (cam.tx - cam.x) * e; cam.y += (cam.ty - cam.y) * e; { const z = cam.tz * (1 + cam.kick + lean); cam.z += (z - cam.z) * (1 - Math.exp(-real * 7)); if (Math.abs(z - cam.z) < 1e-4) cam.z = z; } if (Math.abs(cam.tx - cam.x) < .02) cam.x = cam.tx; if (Math.abs(cam.ty - cam.y) < .02) cam.y = cam.ty; // it comes to a full stop, so a still picture is truly still
   for (const b of B) if (b.ring !== undefined && b.ring < 1) b.ring += real * 1.5;
   loop.show += ((tool === 'loop' && loop.on ? 1 : 0) - loop.show) * (1 - Math.exp(-real * 16)); pad.show += ((pad.on ? 1 : 0) - pad.show) * (1 - Math.exp(-real * 16));
   filmT += real; checkT -= real; if (checkT < 0) { checkT = .4; drawGoals(); }
@@ -969,7 +995,8 @@ let filmT = 0, checkT = 0, sayT = 0;
 function edge(dt) { if (!lastPt) return; const m = 58, v = 260 / scale() * dt; let x = 0, y = 0; if (lastPt.x < m) x = -1; if (lastPt.x > vw - m) x = 1; if (lastPt.y < m + 50) y = -1; if (lastPt.y > vh - 150) y = 1; if (x || y) { const a = cam.tx, b = cam.ty; cam.tx += x * v; cam.ty += y * v; clampCam(); cam.x += cam.tx - a; cam.y += cam.ty - b; } }
 
 /* ------------------------------------------------------------------ drawing */
-const u4 = n => new Float32Array(n * 4), UB0 = u4(16), UB1 = u4(16), UB2 = u4(16), UH0 = u4(18), UH1 = u4(18), UH2 = u4(18), UH3 = u4(18), UF = u4(2), UD = u4(1), UW = u4(2), MB = 16, MH = 18;
+const u4 = n => new Float32Array(n * 4), UF = u4(2), UD = u4(1), UW = u4(2), MB = 16, MH = 18, MT = 320, TS = (3 * MB + 4 * MH) * 4; // what each tile holds: three lines a spot, four a head
+const TD = new Float32Array(MT * TS), TI = new Int32Array(TD.buffer), TR = new Int32Array(MT * 8), TK = new Int32Array(MT), VF = new Float32Array(48), VI = new Int32Array(VF.buffer);
 let fw = null; // forward skin displacement, so everything on the skin rides with it
 function hands() {
   const b = hand.b; UF.fill(0); UD.fill(0); fw = null; if (!b || Math.abs(hand.s) < .003) { return [1, 0, 0, 1]; }
@@ -978,7 +1005,7 @@ function hands() {
   for (let i = 0; i < 2; i++) { const g = i ? -1 : 1; UF.set([mx + hand.ax * cl * g, my + hand.ay * cl * g, dent, sg], i * 4); UD.set([-hand.ax * D * g, -hand.ay * D * g], i * 2); }
   fw = { f: UF, d: UD }; return [hand.ax, hand.ay, clamp(Math.max(0, s) - .12) * 1.18 * (isMini(b) ? .7 : 1), cl];
 }
-function D(x, y) { if (!fw) return [0, 0]; let a = 0, b = 0; for (let i = 0; i < 2; i++) { const ex = x - UF[i * 4], ey = y - UF[i * 4 + 1], g = Math.exp(-(ex * ex + ey * ey) / (2 * UF[i * 4 + 3] ** 2)); a += UD[i * 2] * g; b += UD[i * 2 + 1] * g; } return [a, b]; }
+function D(x, y) { if (!fw) return [0, 0]; let a = 0, b = 0; for (let i = 0; i < 2; i++) { const ex = x - UF[i * 4], ey = y - UF[i * 4 + 1], q = (ex * ex + ey * ey) / (2 * UF[i * 4 + 3] ** 2); if (q > 9) continue; const g = Math.exp(-q); a += UD[i * 2] * g; b += UD[i * 2 + 1] * g; } return [a, b]; }
 function mapFwd(x, y) { if (!fw) return [x, y]; let d = D(x, y); for (let i = 0; i < 3; i++) d = D(x + d[0], y + d[1]); return [x + d[0], y + d[1]]; }
 function build(sx, sy) {
   bP.n = bW.n = 0; const hx = vw / scale() / 2 + 40, hy = vh / scale() / 2 + 40, vis = (x, y) => Math.abs(x - cam.x) < hx && Math.abs(y - cam.y) < hy;
@@ -995,62 +1022,154 @@ function build(sx, sy) {
     const k = ss(HUSH, 1, h.tn), R = h.r * 1.42, p = mapFwd(b.px + h.x + h.wx * R, b.py + h.y + h.wy * R), q = lerp(.4, 2.7, k); put(p[0], p[1], q, q * .8, 1.1, h.ta, .10, 1, h.sd, .05); bW.add(p[0], p[1] + q * .5, q * 2, q * .5, 1, 0, b.deep ? .6 : .03, 0, 0, 0, 0, 0); }
   for (const d of drops) { if (!vis(d.x, d.y)) continue; const p = mapFwd(d.x, d.y), r = d.r * 1.72; bW.add(p[0], p[1], r, d.r, 1, 0, d.bl, 0, 0, 0, 0, 0); if (!d.stay) bW.add(p[0] - .4, p[1] - d.r * .9, r * .74, d.r * .7, 1, 0, d.bl, 0, 0, 0, 0, 0); }
 }
-function drawFilm() {
+let filmHot = 0;
+function drawFilm() { // true if the film was touched
+  const due = filmT > .28 && (filmHot > 0 || over); if (filmT > .28 && !due) filmT = 0; if (bFa.n) filmHot = 40; if (!due && !bFa.n && !bFs.n) return false;
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.viewport(0, 0, tFilm.w, tFilm.h); const uv = [W / 2, H / 2, 2 / W, 2 / H];
   gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT); if (bFs.n) { bFs.draw(PF, uv); bFs.n = 0; }
-  if (filmT > .28) { // wetness dries, irritation calms
-    const k = Math.min(3, Math.floor(filmT / .14)); filmT = 0; gl.useProgram(PC.p); const e = over ? k * 5 / 255 : 0; gl.uniform4f(PC.u.uC, e, e, k * 1.6 / 255, k * 1.01 / 255); gl.colorMask(over, over, true, true); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.colorMask(true, true, true, true);
+  if (due) { // wetness dries, irritation calms, and after a while there is none left to fade
+    const k = Math.min(3, Math.floor(filmT / .14)); filmHot -= filmT; filmT = 0; gl.useProgram(PC.p); const e = over ? k * 5 / 255 : 0; gl.uniform4f(PC.u.uC, e, e, k * 1.6 / 255, k * 1.01 / 255); gl.colorMask(over, over, true, true); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.colorMask(true, true, true, true);
   }
-  gl.blendEquation(gl.FUNC_ADD); if (bFa.n) { bFa.draw(PF, uv); bFa.n = 0; }
+  gl.blendEquation(gl.FUNC_ADD); if (bFa.n) { bFa.draw(PF, uv); bFa.n = 0; } return true;
+}
+const NM = 16; let MG = new Int32Array(1), MF = MG, mc = 0, mr = 0; // where on the screen there is muck, in squares, with a fingerprint of it, both summed so any box can be asked about at once
+function findMuck(X, Y, s) {
+  const c = Math.ceil(vw / NM), r = Math.ceil(vh / NM); if (c !== mc || r !== mr) { mc = c; mr = r; MG = new Int32Array((c + 1) * (r + 1)); MF = new Int32Array(MG.length); } MG.fill(0); MF.fill(0); const w = mc + 1;
+  for (const b of [bP, bW]) for (let i = 0, a = b.a, n = b.n * 12; i < n; i += 12) {
+    const x = (a[i] - X) * s + vw / 2, y = (a[i + 1] - Y) * s + vh / 2, R = (a[i + 2] * Math.max(1, a[i + 4]) + 9) * s, x0 = Math.max(0, Math.floor((x - R) / NM)), x1 = Math.min(mc - 1, Math.floor((x + R) / NM)), y0 = Math.max(0, Math.floor((y - R) / NM)), y1 = Math.min(mr - 1, Math.floor((y + R) / NM));
+    if (x1 < x0 || y1 < y0) continue; const k = mix32(b.i, i, 12, b === bP ? 7 : 11);
+    for (let v = y0; v <= y1; v++) for (let u = x0, o = (v + 1) * w + 1; u <= x1; u++) { MG[o + u] = 1; MF[o + u] += k; }
+  }
+  for (let v = 1; v <= mr; v++) for (let u = 1, o = v * w; u <= mc; u++) { MG[o + u] += MG[o + u - 1] + MG[o - w + u] - MG[o - w + u - 1]; MF[o + u] += MF[o + u - 1] + MF[o - w + u] - MF[o - w + u - 1]; }
+}
+let epoch = 0, pasteKey = 0, wasFocal = 0, wasGleam = 0;
+function globals(u, X, Y, s, ax, fg) {
+  gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uCam, X, Y); gl.uniform2f(u.uWorld, W, H); gl.uniform2f(u.uTone, tone[0], tone[1]); gl.uniform1f(u.uSc, s); gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD);
 }
 function draw() {
-  const ax = hands(); build(); drawFilm(); const s = scale(), jx = shake > .05 ? Math.sin(T * 210) * shake / s : 0, jy = shake > .05 ? Math.sin(T * 173 + 1) * shake / s : 0, X = cam.x + jx, Y = cam.y + jy, uv = [X, Y, 2 * s / vw, -2 * s / vh];
-  for (const [t, b, p] of [[tP, bP, PP], [tW, bW, PW]]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, t.w, t.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); b.draw(p, uv); }
-  gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height);
-  const hx = vw / s / 2, hy = vh / s / 2, seen = [];
+  const ax = hands(); build(); if (drawFilm()) epoch++; const s = scale(), jx = shake > .05 ? Math.sin(T * 210) * shake / s : 0, jy = shake > .05 ? Math.sin(T * 173 + 1) * shake / s : 0, X = cam.x + jx, Y = cam.y + jy, uv = [X, Y, 2 * s / vw, -2 * s / vh], hx = vw / s / 2, hy = vh / s / 2;
+  const fine = focal > .5 ? .5 : 1, qw = Math.min(cv.width, Math.round(vw * quality * fine)), qh = Math.min(cv.height, Math.round(vh * quality * fine)); if (qw !== rw || qh !== rh) { rw = qw; rh = qh; stale = true; } rs = rw / vw; // while the eye is on the glass the skin is out of focus, so it need not be drawn finely
+  if (stale) { epoch++; TK.fill(0); } const gw = Math.ceil(rw / 2), gh = Math.ceil(rh / 2);
+  UW.fill(0); if (!RM) waves.slice(-2).forEach((q, i) => { const a = q.a * Math.pow(1 - q.r / q.far, 1.2); if (a > .01) UW.set([q.x, q.y, q.r, a], i * 4); });
+  const grp = hand.b && grip(hand.b), fc = grp ? [grp.x + hand.ox * .5, grp.y + hand.oy * .5, Math.max(grp.R, 17), hand.b.seed] : [0, 0, 0, 0], rp = tool === 'loop' && loop.p > .01 ? [loop.x, loop.y, 8.5, loop.p] : [0, 0, 8.5, 0];
+  VF.set([X, Y, s, rw, rh, tone[0], tone[1], ...ax, ...fc, ...rp]); VF.set(UW, 19); VF.set(UF, 27); VF.set(UD, 35); VI[39] = epoch; const vk = mix32(VI, 0, 40, 7);
+  // paste and fluid, only when they or the view have moved
+  const pk = mix32(VI, 0, 5, bP.sum(bW.sum(1))) || 1, muck = bP.n + bW.n > 0;
+  if (stale || pk !== pasteKey) {
+    pasteKey = pk; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 0);
+    for (const [t, b, p, w, h] of [[tP, bP, PP, rw, rh], [tW, bW, PW, gw, gh]]) if (b.n || t.full) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); b.draw(p, uv); t.full = b.n; }
+  }
+  gl.disable(gl.BLEND); if (muck) findMuck(X, Y, s);
+  const seen = [], beatT = Math.floor(T * 30) / 30; // slow things move in small steps, so the skin between can rest
   for (const b of hand.b ? [hand.b, ...B.filter(b => b !== hand.b)] : B) {
     if (Math.abs(b.x - X) > hx + b.reach || Math.abs(b.y - Y) > hy + b.reach) continue;
-    const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, throb = b.base && !b.done && !RM ? 1 + .035 * (1 - dr) * Math.pow(Math.max(0, Math.sin(T * 5.2 + b.seed * 20)), 3) : 1;
-    const hh = b.H * lerp(1, b.done ? lerp(.20, -.40, b.hol) : .34, dr) * b.hk * throb * (1 + (.70 * act * (1 - dr) + .46 * b.tight) * Math.min(1, 19 / b.H)), k = clamp(b.cal * 3);
-    seen.push({ x: b.x, y: b.y, reach: b.reach, b0: [b.px, b.py, b.R * (1 + .06 * b.tight), hh], b1: [b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .20 + (b.sore || 0) * .5, b.tight * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], b2: [Math.cos(b.ang), Math.sin(b.ang), b.asp, b.pale * lerp(1, .3, dr)],
-      heads: b.heads.map(h => { const j = h.jit * 1.3, q = h.q[0], rp = h.ot ? 0 : clamp(b.ripe) ** 2; return [
+    const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, tg = Math.round(b.tight * 200) / 200, throb = b.base && !b.done && !RM ? 1 + .035 * (1 - dr) * Math.pow(Math.max(0, Math.sin(beatT * 5.2 + b.seed * 20)), 3) : 1;
+    const hh = b.H * lerp(1, b.done ? lerp(.20, -.40, b.hol) : .34, dr) * b.hk * throb * (1 + (.70 * act * (1 - dr) + .46 * tg) * Math.min(1, 19 / b.H)), k = clamp(b.cal * 3);
+    seen.push({ x: b.x, y: b.y, reach: b.reach, b0: [b.px, b.py, b.R * (1 + .06 * tg), hh], b1: [b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .20 + (b.sore || 0) * .5, tg * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], b2: [Math.cos(b.ang), Math.sin(b.ang), b.asp, b.pale * lerp(1, .3, dr)],
+      heads: b.heads.map(h => { const j = h.jit * 1.3, q = h.q[0], rp = h.ot ? 0 : Math.round(clamp(b.ripe) ** 2 * 64) / 64; return [
         [b.px + h.x + Math.sin(T * 199) * j, b.py + h.y + Math.sin(T * 163) * j, h.ot ? RH(h) * lerp(1, .72, b.cal) : h.r * (1 + .42 * h.tn + .34 * rp), Math.min(1, h.white * (1 + .5 * rp))],
         [h.open * lerp(1, .42, b.cal) * (h.q.length ? .8 : 1), 0, h.ot ? lerp(6.2, .5, Math.min(1, h.sag * 1.25)) + (q && q.k === 'core' && !q.go ? 6.5 * q.e : 0) : (1.6 + 1.9 * rp + (3.9 + 1.7 * built(h)) * h.tn) * (1 - h.depth * .8) * (1 + .5 * clamp((h.r - 8) / 8)) * (b.huge ? h.main ? 2.6 : 2.2 : 1), h.ot ? (h.q.length ? 1 : 0) : Math.max(h.tn, .55 * rp)],
         [h.ta, h.ot ? h.tl * lerp(1, .50, k) : 0, h.ot ? h.tw * lerp(1, .20, k) : 0, h.weak && !h.depth ? h.ot ? .5 * (1 - h.sag) : ss(.5, .97, h.tn) : 0],
         [h.wx, h.wy, h.ot ? clamp(h.tl * 1.1) * lerp(1, .55, h.sag) * lerp(1, .16, k) : 0, h.cut ? -h.sd - .01 : h.sd]]; }) });
   }
-  const u = PM.u; gl.useProgram(PM.p); [tDet, tBase, tP, tW, tFilm].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.t); }); gl.activeTexture(gl.TEXTURE0);
-  ['tDet', 'tBase', 'tP', 'tW', 'tFilm'].forEach((k, i) => gl.uniform1i(u[k], i));
-  gl.uniform2f(u.uRes, cv.width, cv.height); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uCam, X, Y); gl.uniform2f(u.uWorld, W, H); gl.uniform2f(u.uTone, tone[0], tone[1]); gl.uniform1f(u.uSc, s); gl.uniform1f(u.uT, T % 10);
-  UW.fill(0); if (!RM) waves.slice(-2).forEach((q, i) => UW.set([q.x, q.y, q.r, q.a * Math.pow(1 - q.r / q.far, 1.2)], i * 4)); gl.uniform4fv(u.uWv, UW);
-  gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD);
-  gl.uniform4f(u.uAx, ...ax); const fg = hand.b && grip(hand.b); gl.uniform4f(u.uFc, fg ? fg.x + hand.ox * .5 : 0, fg ? fg.y + hand.oy * .5 : 0, fg ? Math.max(fg.R, 17) : 0, hand.b ? hand.b.seed : 0);
-  gl.uniform4f(u.uRing, loop.x, loop.y, 8.5, loop.p * (tool === 'loop' ? 1 : 0));
-  // split the screen only where it is crowded, so each pixel looks at a handful of spots
-  const slip = 6 + Math.max(hyp(UD[0], UD[1]), hyp(UD[2], UD[3])), kx = 2 * hx / cv.width, ky = 2 * hy / cv.height; gl.enable(gl.SCISSOR_TEST);
+  // split the screen only where it is crowded, so each pixel looks at a handful of spots, and keep the clean parts apart from the mucky ones
+  const slip = 6 + Math.max(hyp(UD[0], UD[1]), hyp(UD[2], UD[3])), kx = 2 * hx / rw, ky = 2 * hy / rh, cu = vw / rw / NM, cv_ = vh / rh / NM, part = Math.max(90, Math.sqrt(vw * vh) / 9); let nt = 0, dirty = 0, area = 0, mf = 0;
+  const dirt = (x0, y0, x1, y1) => { const a = Math.floor(x0 * cu), b = Math.min(mc, Math.ceil(x1 * cu)), c = Math.floor((rh - y1) * cv_), d = Math.min(mr, Math.ceil((rh - y0) * cv_)), w = mc + 1, n = MG[d * w + b] - MG[c * w + b] - MG[d * w + a] + MG[c * w + a]; mf = MF[d * w + b] - MF[c * w + b] - MF[d * w + a] + MF[c * w + a] | 0; return n === 0 ? 0 : n < (b - a) * (d - c) ? 1 : 2; };
   const tile = (x0, y0, x1, y1, from) => {
     const l = X - hx + x0 * kx, q = X - hx + x1 * kx, t = Y + hy - y1 * ky, e = Y + hy - y0 * ky, L = from.filter(o => hyp(o.x - clamp(o.x, l, q), o.y - clamp(o.y, t, e)) < o.reach + slip), at = a => hyp(a[0][0] - clamp(a[0][0], l, q), a[0][1] - clamp(a[0][1], t, e)) < a[0][2] * 3.5 + slip; let n = 0, m = 0; for (const o of L) for (const a of o.heads) if (at(a)) m++;
-    const w = x1 - x0, h = y1 - y0, size = Math.max(w, h) / rs, much = L.length > MB || m > MH; if (size > (much ? 26 : 150) && (much || L.length > 5)) { if (w > h) { const c = (x0 + x1) >> 1; tile(x0, y0, c, y1, L); tile(c, y0, x1, y1, L); } else { const c = (y0 + y1) >> 1; tile(x0, y0, x1, c, L); tile(x0, c, x1, y1, L); } return; }
-    if (much) draw.full = (draw.full || 0) + 1; m = 0; draw.tiles++;
-    for (const o of L) { if (n >= MB) break; UB0.set(o.b0, n * 4); UB1.set(o.b1, n * 4); UB2.set(o.b2, n * 4); n++; for (const a of o.heads) if (m < MH && at(a)) { UH0.set(a[0], m * 4); UH1.set(a[1], m * 4); UH2.set(a[2], m * 4); UH3.set(a[3], m * 4); m++; } }
-    gl.uniform1i(u.uN, n); gl.uniform1i(u.uHn, m); if (n) for (const [k, a] of [['uB0', UB0], ['uB1', UB1], ['uB2', UB2]]) gl.uniform4fv(u[k], a.subarray(0, n * 4)); if (m) for (const [k, a] of [['uH0', UH0], ['uH1', UH1], ['uH2', UH2], ['uH3', UH3]]) gl.uniform4fv(u[k], a.subarray(0, m * 4));
-    gl.scissor(x0, y0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const w = x1 - x0, h = y1 - y0, size = Math.max(w, h) / rs, much = L.length > MB || m > MH, wet = muck ? dirt(x0, y0, x1, y1) : 0, mine = mf; if (nt < MT - 40 && (size > (much ? 26 : 150) && (much || L.length > 5) || wet === 1 && size > part)) { if (w > h) { const c = (x0 + x1) >> 1; tile(x0, y0, c, y1, L); tile(c, y0, x1, y1, L); } else { const c = (y0 + y1) >> 1; tile(x0, y0, x1, c, L); tile(x0, c, x1, y1, L); } return; }
+    if (much) draw.full = (draw.full || 0) + 1; if (nt >= MT) return; const i = nt++, o = i * TS, g = o + 12 * MB; m = 0;
+    for (const p of L) { if (n >= MB) break; TD.set(p.b0, o + n * 4); TD.set(p.b1, o + 4 * MB + n * 4); TD.set(p.b2, o + 8 * MB + n * 4); n++; for (const a of p.heads) if (m < MH && at(a)) { for (let k = 0; k < 4; k++) TD.set(a[k], g + (k * MH + m) * 4); m++; } }
+    let k = Math.imul(vk ^ x0 ^ y0 << 12, 0x01000193) ^ (n | m << 8 | (wet ? 1 : 0) << 16) ^ x1 * 7919 ^ y1 * 104729; for (let j = 0; j < 3; j++) k = mix32(TI, o + 4 * MB * j, n * 4, k); for (let j = 0; j < 4; j++) k = mix32(TI, g + 4 * MH * j, m * 4, k); if (wet) k = Math.imul(k ^ mine, 0x01000193); k = k || 1;
+    const j = i * 8; TR[j] = x0; TR[j + 1] = y0; TR[j + 2] = w; TR[j + 3] = h; TR[j + 4] = n; TR[j + 5] = m; TR[j + 6] = wet ? 1 : 0; TR[j + 7] = TK[i] === k ? 0 : 1; TK[i] = k; if (TR[j + 7]) { dirty++; area += w * h; }
   };
-  draw.tiles = 0; tile(0, 0, cv.width, cv.height, seen);
-  gl.disable(gl.SCISSOR_TEST); drawGlass(); overlay(X, Y, s);
-}
-function drawGlass() { // the paste target is free again by now
-  if (!glass.length && !shots.length && gleam < .02) return; buildGlass();
-  if (focal > 0) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tS); gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, cv.width, cv.height); gl.generateMipmap(gl.TEXTURE_2D); } // the skin, to throw out of focus
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindFramebuffer(gl.FRAMEBUFFER, tP.f); gl.viewport(0, 0, tP.w, tP.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); bG.draw(PP, [vw / 2, vh / 2, 2 / vw, -2 / vh]);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); const u = PG.u; gl.useProgram(PG.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tP.t); gl.uniform1i(u.tP, 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tS); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.tS, 1); gl.uniform1f(u.uFocal, focal); gl.uniform2f(u.uRes, cv.width, cv.height); gl.uniform1f(u.uPx, cv.width / vw); gl.uniform1f(u.uGleam, RM ? 0 : gleam);
-  if (focal === 0 && gleam < .02) { // only the part of the pane with something on it
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < bG.n; i++) { const a = bG.a, j = i * 12, R = a[j + 2] * a[j + 4] + 12; x0 = Math.min(x0, a[j] - R); x1 = Math.max(x1, a[j] + R); y0 = Math.min(y0, a[j + 1] - R); y1 = Math.max(y1, a[j + 1] + R); }
-    const k = cv.width / vw; gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(x0 * k), Math.floor((vh - y1) * k), Math.max(0, Math.ceil((x1 - x0) * k)), Math.max(0, Math.ceil((y1 - y0) * k)));
+  tile(0, 0, rw, rh, seen); draw.tiles = nt; draw.dirty = dirty; draw.part = area / (rw * rh);
+  if (dirty) {
+    gl.enable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, tG.f); if (dirty === nt) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.viewport(0, 0, gw, gh); gl.useProgram(PS.p); let u = PS.u; globals(u, X, Y, s);
+    gl.uniform2f(u.uGo, 1 / gw, 1 / gh); gl.uniform4fv(u.uWv, UW); gl.uniform4f(u.uAx, ...ax); gl.uniform4f(u.uFc, ...fc); gl.uniform4f(u.uRing, ...rp); const fx = gw / rw, fy = gh / rh;
+    const heads = (o, m) => { if (m) { gl.uniform4fv(u.uH0, TD, o, m * 4); gl.uniform4fv(u.uH1, TD, o + 4 * MH, m * 4); gl.uniform4fv(u.uH2, TD, o + 8 * MH, m * 4); if (u.uH3) gl.uniform4fv(u.uH3, TD, o + 12 * MH, m * 4); } };
+    for (let i = 0, j = 0; i < nt; i++, j += 8) if (TR[j + 7]) {
+      const o = i * TS, n = TR[j + 4], m = TR[j + 5]; gl.uniform1i(u.uN, n); gl.uniform1i(u.uHn, m); if (n) { gl.uniform4fv(u.uB0, TD, o, n * 4); gl.uniform4fv(u.uB1, TD, o + 4 * MB, n * 4); gl.uniform4fv(u.uB2, TD, o + 8 * MB, n * 4); } heads(o + 12 * MB, m);
+      const a = Math.floor(TR[j] * fx), b = Math.floor(TR[j + 1] * fy); gl.scissor(a, b, Math.ceil((TR[j] + TR[j + 2]) * fx) - a, Math.ceil((TR[j + 1] + TR[j + 3]) * fy) - b); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    if (muck) {
+      let on = false; u = PX.u; for (let i = 0, j = 0; i < nt; i++, j += 8) if (TR[j + 7] && TR[j + 6]) {
+        if (!on) { on = true; gl.bindFramebuffer(gl.FRAMEBUFFER, tD.f); gl.useProgram(PX.p); gl.uniform2f(u.uGo, 1 / gw, 1 / gh); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uKP, rw / tP.w, rh / tP.h); gl.uniform1f(u.uSc, s); }
+        const a = Math.floor(TR[j] * fx), b = Math.floor(TR[j + 1] * fy); gl.scissor(a, b, Math.ceil((TR[j] + TR[j + 2]) * fx) - a, Math.ceil((TR[j + 1] + TR[j + 3]) * fy) - b); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tS.f); if (dirty === nt) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]); gl.viewport(0, 0, rw, rh);
+    for (let v = 0; v < 2; v++) {
+      let on = false; for (let i = 0, j = 0; i < nt; i++, j += 8) if (TR[j + 7] && TR[j + 6] === v) {
+        if (!on) { on = true; gl.useProgram(PM[v].p); u = PM[v].u; globals(u, X, Y, s); gl.uniform1f(u.uT, T % 10); gl.uniform2f(u.uOne, 1 / rw, 1 / rh); gl.uniform2f(u.uKP, rw / tP.w, rh / tP.h); gl.uniform2f(u.uKW, gw / tW.w, gh / tW.h); gl.uniform2f(u.uKG, gw / tG.w, gh / tG.h); gl.uniform2f(u.uKE, (gw - .5) / tG.w, (gh - .5) / tG.h); }
+        const m = TR[j + 5]; gl.uniform1i(u.uHn, m); heads(i * TS + 12 * MB, m); gl.scissor(TR[j], TR[j + 1], TR[j + 2], TR[j + 3]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    gl.disable(gl.SCISSOR_TEST);
   }
-  gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+  present(dirty > 0 || stale || dev); overlay(X, Y, s); stale = false;
 }
+/* Muck on the mirror is lit once and kept. Only the squares where something has landed, run or been wiped are done again. */
+const GC = 8, GR = 16, GN = GC * GR, GK = new Int32Array(GN), GH = new Int32Array(GN), GM = new Uint8Array(GR), GD = new Uint8Array(GR); // the last fingerprint of each square, the new one, which have muck, which need doing
+function runs(M, inv, f) { // boxes of squares that are set: along each row, joining rows that match
+  const all = (1 << GC) - 1; for (let y = 0; y < GR;) {
+    const m = M[y]; let y1 = y + 1; while (y1 < GR && M[y1] === m) y1++; const bits = inv ? ~m & all : m;
+    for (let x = 0; x < GC;) { if (!(bits >> x & 1)) { x++; continue; } let x1 = x + 1; while (x1 < GC && bits >> x1 & 1) x1++; f(x, y, x1, y1); x = x1; } y = y1;
+  }
+}
+const boxed = (w, h) => (x, y, x1, y1) => { const a = Math.floor(x * w / GC), c = h - Math.floor(y1 * h / GR); gl.scissor(a, c, Math.floor(x1 * w / GC) - a, h - Math.floor(y * h / GR) - c); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+function drawMirror(mw, mh) { // true if any of it changed
+  buildGlass(); GH.fill(0); const I = bG.i;
+  for (let i = 0, a = bG.a, n = bG.n * 12; i < n; i += 12) {
+    const R = a[i + 2] * Math.max(1, a[i + 4]) + 12, x0 = Math.max(0, Math.floor((a[i] - R) / vw * GC)), x1 = Math.min(GC - 1, Math.floor((a[i] + R) / vw * GC)), y0 = Math.max(0, Math.floor((a[i + 1] - R) / vh * GR)), y1 = Math.min(GR - 1, Math.floor((a[i + 1] + R) / vh * GR)); if (x1 < x0 || y1 < y0) continue; const k = mix32(I, i, 12, 7) | 1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) GH[y * GC + x] = Math.imul(GH[y * GC + x] ^ k, 0x01000193) || 1;
+  }
+  let x0 = GC, x1 = 0, y0 = GR, y1 = 0; for (let y = 0; y < GR; y++) { let m = 0, d = 0; for (let x = 0; x < GC; x++) { const i = y * GC + x; if (GH[i]) m |= 1 << x; if (GH[i] !== GK[i] || stale && GH[i]) { GK[i] = GH[i]; if (GH[i]) { d |= 1 << x; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); } else drawMirror.gone = true; } } GM[y] = m; GD[y] = d; }
+  if (x1 <= x0) { const g = drawMirror.gone; drawMirror.gone = false; return g; }
+  drawMirror.gone = false; gl.enable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, tM.f); gl.viewport(0, 0, mw, mh);
+  { const a = Math.max(0, Math.floor(x0 * mw / GC) - 14 * mw / vw | 0), b = Math.min(mw, Math.ceil(x1 * mw / GC + 14 * mw / vw)), c = Math.max(0, mh - Math.floor(y1 * mh / GR) - 14 * mw / vw | 0), d = Math.min(mh, Math.ceil(mh - Math.floor(y0 * mh / GR) + 14 * mw / vw)); gl.scissor(a, c, b - a, d - c); } // a little over, for the lit layer looks at what is beside it
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); bG.draw(PP, [vw / 2, vh / 2, 2 / vw, -2 / vh]); gl.disable(gl.BLEND);
+  const u = PL.u; gl.bindFramebuffer(gl.FRAMEBUFFER, tL.f); gl.useProgram(PL.p); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uKM, mw / tM.w, mh / tM.h); gl.uniform2f(u.uSt, 1 / mw, 1 / mh); gl.uniform1f(u.uPx, mw / vw); runs(GD, 0, boxed(mw, mh)); gl.disable(gl.SCISSOR_TEST); return true;
+}
+/* To the screen: scaled up if need be, thrown out of focus behind a fresh hit, and the mirror over it. */
+let mirrorW = 0, hadGlass = false;
+function present(fresh) {
+  const some = glass.length + shots.length > 0, shine = RM || gleam < .02 ? 0 : gleam, mw = Math.min(cv.width, Math.round(vw * quality)), mh = Math.min(cv.height, Math.round(vh * quality)); if (mw !== mirrorW) { mirrorW = mw; GK.fill(0); }
+  if (some) { if (drawMirror(mw, mh)) fresh = true; } else if (hadGlass) { GK.fill(0); GM.fill(0); fresh = true; } hadGlass = some;
+  if (!fresh && !shine && !wasGleam && focal === wasFocal) return; wasGleam = shine; wasFocal = focal; // nothing has changed, so what is on the screen can stay
+  if (focal > 0) { const u = PH.u; gl.bindFramebuffer(gl.FRAMEBUFFER, tB.f); gl.viewport(0, 0, tB.w, tB.h); gl.useProgram(PH.p); gl.uniform2f(u.uOne, 1 / tB.w, 1 / tB.h); gl.uniform2f(u.uKS, rw / tS.w, rh / tS.h); gl.uniform2f(u.uE, 1 / tS.w, 1 / tS.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.enable(gl.SCISSOR_TEST); const box = boxed(cv.width, cv.height);
+  for (let v = 0; v < 2; v++) {
+    const u = PG[v].u; gl.useProgram(PG[v].p); gl.uniform2f(u.uRes, cv.width, cv.height); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uKS, rw / tS.w, rh / tS.h); gl.uniform2f(u.uE, 1 / tS.w, 1 / tS.h); gl.uniform2f(u.uKM, mw / tL.w, mh / tL.h); gl.uniform2f(u.uEM, 1 / tL.w, 1 / tL.h); gl.uniform2f(u.uKB, 1, 1); gl.uniform2f(u.uEB, 1 / tB.w, 1 / tB.h);
+    gl.uniform1f(u.uFocal, focal); gl.uniform1f(u.uSharp, focal > .5 ? 0 : clamp((cv.width / rw - 1) * .45, 0, .2)); runs(GM, !v, box);
+  }
+  gl.disable(gl.SCISSOR_TEST); if (shine) { const u = PZ.u; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(PZ.p); gl.uniform2f(u.uRes, cv.width, cv.height); gl.uniform2f(u.uView, vw, vh); gl.uniform1f(u.uGleam, shine); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); } // a glint runs across the glass
+}
+function warm() { // a phone finishes building each shader the first time it draws, so do that now and not in the middle of a burst
+  gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1); gl.blendFunc(gl.ONE, gl.ONE); gl.blendEquation(gl.FUNC_ADD);
+  for (const [t, p] of [[tG, PS], [tD, PX], [tS, PM[0]], [tS, PM[1]], [tL, PL], [tB, PH], [null, PG[0]], [null, PG[1]]]) { gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, t && t.f); gl.useProgram(p.p); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.enable(gl.BLEND); gl.useProgram(PZ.p); gl.drawArrays(gl.TRIANGLES, 0, 3); for (const [t, b, p] of [[tP, bP, PP], [tM, bG, PP], [tW, bW, PW]]) { b.n = 0; b.add(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); b.draw(p, [0, 0, 1, 1]); b.n = 0; }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); for (const e of [gl.FUNC_REVERSE_SUBTRACT, gl.FUNC_ADD]) { gl.blendEquation(e); bFa.add(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0); bFa.draw(PF, [0, 0, 1, 1]); bFa.n = 0; }
+  gl.useProgram(PC.p); gl.uniform4f(PC.u.uC, 0, 0, 0, 0); gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT); for (const m of [true, false]) { gl.colorMask(m, m, true, true); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.colorMask(true, true, true, true); gl.blendEquation(gl.FUNC_ADD);
+  gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); stale = true;
+}
+/* Sixty frames a second comes first. When frames run late the skin is drawn a little less finely straight away. When there has
+   been time to spare it is drawn finer again, and a step that proves too much is not tried again for a while. */
+const BEAT = 1000 / 60, gear = { n: 0, late: 0, sum: 0, spare: 0, wait: 5, rose: 99, beat: BEAT, from: 0, was: 0, quick: 0 };
+function pace(ms) {
+  const g = gear; if (ms > 250) { g.n = g.late = g.sum = 0; return; } g.rose += ms / 1000; if (++g.n <= 0) return; g.sum += ms; if (ms > g.beat * 1.3) g.late++; // the first few after a change belong to the old setting
+  if (g.beat > BEAT) { g.quick = ms < g.beat * .75 ? g.quick + 1 : 0; if (g.quick > 15) { g.beat = BEAT; g.quick = 0; } }
+  if (g.late >= 5) {
+    const mean = g.sum / g.n; if (g.rose < 3) g.wait = Math.min(60, g.wait * 2); if (!g.from) { g.from = quality; g.was = mean; }
+    if (quality > .9) quality = Math.max(.9, quality * .85); else if (g.was && mean > g.was * .88) { quality = g.from; g.beat = Math.max(BEAT, mean); g.from = 0; } // drawing less made no odds: something else sets the pace, such as low power mode, so keep it sharp
+    g.n = -3; g.late = g.sum = g.spare = 0; store.set('sharp', quality); return;
+  }
+  if (g.n >= 20) { if (g.late < 2 && draw.part > .6) { g.spare += g.sum / 1000; if (g.spare > 1) g.from = 0; } g.n = g.late = g.sum = 0; }
+  if (g.spare > g.wait && quality < dpr) { quality = Math.min(dpr, quality * 1.1); g.spare = g.rose = 0; store.set('sharp', quality); }
+}
+let drawn = true;
 function overlay(X, Y, s) {
+  const busy = guides && hand.b && hand.on && hand.s > .05 || knife.show > .01 || twz.show > .01 || loop.show > .01 || pad.show > .01 || B.some(o => o.ring !== undefined && o.ring < 1 || o.heads.some(h => h.sl)); if (!busy && !drawn) return; if (busy !== drawn) ov.style.visibility = busy ? '' : 'hidden'; drawn = busy;
   cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, vw, vh); cx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (vw / 2 - X * s), dpr * (vh / 2 - Y * s)); cx.lineCap = 'round'; cx.lineJoin = 'round';
   // where the fingertips bear down
   const b = hand.b; if (guides && b && hand.on && hand.s > .05 && !isMini(b)) { const q = technique(b).q, c = q > .72 ? '255,255,255' : '255,236,190'; for (let i = 0; i < 2; i++) { const g = i ? -1 : 1, r = UF[3] * .74, a = Math.atan2(-hand.ay * g, -hand.ax * g); cx.strokeStyle = `rgba(${c},${(.20 + .45 * q) * clamp(hand.s * 1.5)})`; cx.lineWidth = (1.4 + 1.6 * q) / s; cx.beginPath(); cx.arc(UF[i * 4], UF[i * 4 + 1], r, a - .75, a + .75); cx.stroke(); } }
@@ -1186,15 +1305,14 @@ const showG = () => { $('guides').setAttribute('aria-pressed', guides); $('guide
 $('feelRow').hidden = feel.mode === 'none' || !navigator.maxTouchPoints; $('feelOn').checked = feel.on; if (!IOS) $('feelOn').removeAttribute('switch'); $('feelOn').addEventListener('change', e => { feel.set(e.target.checked); if (e.target.checked && !IOS) feel.freed(.5); });
 
 /* ------------------------------------------------------------------ run */
-pad.init(); pad.edge(); const dev = location.hash === '#dev'; let last = 0, slowF = 0, okF = 0;
+pad.init(); pad.edge(); warm(); let last = 0;
 function begin(d) { const n = d && d.patch || (dev ? 1 : store.get('patch', 1)); newPatch(clamp(n | 0, 1, 9999)); setTimeout(() => say(feel.mode === 'none' ? 'Press beside the pimple and hold. Let go, then go again.' : 'Press beside the pimple, push in and hold. Let go, go again.'), 500); if (!dev) requestAnimationFrame(tick); }
 function tick(t) {
-  requestAnimationFrame(tick); const ms = last ? t - last : 16; last = t; if (document.hidden) return;
-  if (ms > 24 && ms < 200) slowF++; else okF++; if (slowF + okF > 90) { if (slowF > 55 && quality > .8) { quality = Math.max(.8, quality * .82); resize(); } slowF = okF = 0; } // keep it smooth on older phones
+  requestAnimationFrame(tick); const ms = last ? t - last : 16; last = t; if (document.hidden) return; pace(ms);
   frame(Math.min(ms, 100) / 1000); draw();
 }
 const hot = self.claude && self.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ patch }));
 if (hot && hot.ready) hot.ready(begin); else begin(hot && hot.data);
 self.pressIt = dev ? b => press(b, 'hold') : undefined;
-if (dev) self.game = { sfx, grip, headFor, fitZ, get full() { return draw.full || 0; }, get tiles() { return draw.tiles; }, spurt, breach, finish, get glass() { return glass; }, get shots() { return shots; }, get links() { return links; }, shootMirror, frame, draw, step, twz, seize, letGo, reset, knife, chain, wave, cutTo, endCut, get tool() { return tool; }, get gushNow() { return gushNow; }, get B() { return B; }, get waves() { return waves; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
+if (dev) self.game = { sfx, grip, headFor, fitZ, get full() { return draw.full || 0; }, get tiles() { return draw.tiles; }, get dirty() { return draw.dirty; }, VF, set part(v) { draw.part = v; }, get quality() { return quality; }, set quality(q) { quality = q; }, set stale(v) { stale = v; }, gear, pace, spurt, breach, finish, get glass() { return glass; }, get shots() { return shots; }, get links() { return links; }, shootMirror, frame, draw, step, twz, seize, letGo, reset, knife, chain, wave, cutTo, endCut, get tool() { return tool; }, get gushNow() { return gushNow; }, get B() { return B; }, get waves() { return waves; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
 }
