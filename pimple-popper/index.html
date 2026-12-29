@@ -33,7 +33,15 @@ header>*{pointer-events:auto}
 .round svg{width:22px;height:22px}
 #reset{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);right:max(12px,env(safe-area-inset-right,0px));height:44px;padding:0 14px 0 11px;display:flex;align-items:center;gap:6px;font-size:14px}
 #reset svg{width:19px;height:19px}
-#reset:active{transform:scale(.95)}
+#reset:active,#again:active{transform:scale(.95)}
+#again{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);left:max(12px,env(safe-area-inset-left,0px));height:44px;padding:0 15px 0 12px;display:flex;align-items:center;gap:7px;font-size:14px;animation:arrive .32s cubic-bezier(.2,1.5,.4,1)}
+#again svg,#bestGo svg{width:18px;height:18px}
+#bestGo{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;margin:0 0 10px}
+@keyframes arrive{from{opacity:0;transform:scale(.8)}}
+#reel{position:fixed;inset:0;display:grid;justify-items:center;align-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 14px) 12px calc(env(safe-area-inset-bottom,0px) + 18px);pointer-events:none}
+#reel p{margin:0;background:#0e2a33e8;color:#fff;border-radius:16px;padding:9px 15px;text-align:center}
+#reel button{pointer-events:auto;min-height:48px;padding:0 26px}
+.reel :is(header,footer,#reset,#again,.sheet){visibility:hidden}
 footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);display:grid;justify-items:center;gap:10px;padding:0 12px;pointer-events:none}
 #coach{background:#0e2a33e8;color:#fff;border-radius:16px;padding:9px 15px;max-width:min(430px,100%);text-align:center;transition:opacity .25s,transform .25s}
 #coach.off{opacity:0;transform:translateY(6px)}
@@ -78,6 +86,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <button class="tray round" id="snd" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor"/><path id="sndOn" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path id="sndOff" d="M16 9.500l5 5M21 9.500l-5 5" hidden/></svg></button>
 </header>
 <button class="tray" id="reset" aria-label="Reset. Swap in a fresh random set of pimples and cysts"><svg id="resetI" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 9.500A8 8 0 1 1 4 13.500"/><path d="M4 4.200v5.500h5.500"/></svg>Reset</button>
+<button class="tray" id="again" aria-label="Replay that burst in slow motion" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2v15.6a1 1 0 0 0 1.5.9l12.6-7.8a1 1 0 0 0 0-1.8L8.5 3.3A1 1 0 0 0 7 4.2z"/></svg>Replay</button>
 <footer>
   <div id="coach" class="off" role="status"></div>
   <div class="tray" id="dock" role="group" aria-label="Tools">
@@ -88,12 +97,13 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
     <button id="t-pad" aria-pressed="false"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.200"><circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="7" stroke-dasharray="1.200 3.200" stroke-linecap="round"/></svg>Pad<i id="dirt"></i></button>
   </div>
 </footer>
+<div id="reel" role="dialog" aria-label="Slow-motion replay" hidden><p id="reelT">Slow motion</p><button class="tray" id="reelX">Close</button></div>
 <section class="sheet" id="how" hidden><div class="tray" role="dialog" aria-labelledby="howT">
   <h1 id="howT">Pore decisions</h1>
   <p><b>Squeeze.</b> Press beside a pimple and hold. Push in as it tightens. Where you press sets the angle and depth. A two-finger pinch works too.</p>
   <p><b>Small ones</b> go in one squeeze. Press right on them, one after another. Leave a crop alone and it ripens and turns shiny. A big burst nearby sets off every ripe one in a chain.</p>
   <p><b>Big ones</b> are under pressure. Pinch across the long side with short, steady pulses, and let go in between. The more pressure you build, the harder they go. They spit through the weak spot as they tighten, then blow. A strong one hits the mirror.</p>
-  <p><b>Massive ones</b> have small heads round a crater. Pop those first, one at a time, then lean on the crater until it erupts. Drag the core out with the tweezers.</p>
+  <p><b>Massive ones</b> have small heads round a crater. Pop those first, one at a time, then lean on the crater until it erupts. Drag the core out with the tweezers. Tap <b>Replay</b> afterwards to watch it go in slow motion.</p>
   <p><b>Splutter.</b> After it blows, keep squeezing. It jams and spits, jams and spits, until it runs dry, and you feel every spit. Press harder to throw it further, and turn your fingers to aim it.</p>
   <p><b>Knife.</b> Draw it across a cyst or pimple to open it, then press beside the cut to squeeze it out. Pale cysts are sealed and only open this way. Squeeze one tight first, then cut, and it all goes at once.</p>
   <p><b>Cores and sacs.</b> The last thing out gets stuck in the opening. Pick up the <b>tweezers</b>, grab the end and drag slowly. It stretches, creeps, then slides out whole. Watch the ring: if it fills, it snaps and you grab again. Tweezers pull thick strands too.</p>
@@ -104,7 +114,7 @@ footer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px)
   <button class="big" id="howX">Back to it</button>
 </div></section>
 <section class="sheet" id="end" hidden><div class="tray" role="dialog" aria-labelledby="endT">
-  <h2 id="endT">All clear</h2><dl id="stats"></dl><button class="big" id="next">Next patch</button>
+  <h2 id="endT">All clear</h2><button class="ghost" id="bestGo" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2v15.6a1 1 0 0 0 1.5.9l12.6-7.8a1 1 0 0 0 0-1.8L8.5 3.3A1 1 0 0 0 7 4.2z"/></svg>Watch your best burst</button><dl id="stats"></dl><button class="big" id="next">Next patch</button>
 </div></section>
 <div id="fail" hidden>This game needs WebGL 2 graphics, which this browser has turned off or doesn't support.</div>
 <label id="hap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
@@ -235,7 +245,7 @@ void main(){
 precision highp float;precision highp int;
 layout(location=0) out vec4 o0; // slope x y, blood, bruise
 layout(location=1) out vec4 o1; // tight pale core crease
-uniform sampler2D tBase,tFilm;uniform vec2 uGo,uView,uCam,uWorld,uTone;uniform float uSc;
+uniform vec4 uFm;uniform sampler2D tBase,tFilm;uniform vec2 uGo,uView,uCam,uWorld,uTone;uniform float uSc;
 uniform int uN,uHn;
 uniform vec4 uB0[16],uB1[16],uB2[16]; // x y R height | red tight purple seed | cos sin aspect pale
 uniform vec4 uH0[18],uH1[18];         // x y r white | open - bulge tension (contents left, once open)
@@ -311,7 +321,7 @@ void main(){
     float pl=uB2[i].w*smoothstep(1.12,.30,r);pale=max(pale,pl);hem*=1.-.34*min(pl,1.);
   }
   float en,fr=fold(p,en);
-  hem+=en*(1.-fr)*1.0+texture(tFilm,p/uWorld).a*.95;
+  hem+=en*(1.-fr)*1.0+texture(tFilm,p*uFm.zw+uFm.xy).a*.95;
   float bl=clamp(uF[0].z*.10,0.,1.)*g2(p-uF[0].xy,uF[0].w*.6)+clamp(uF[1].z*.10,0.,1.)*g2(p-uF[1].xy,uF[1].w*.6);
   if(uRing.w>.01){float d=length(p-uRing.xy);bl+=uRing.w*.7*exp(-(d-uRing.z)*(d-uRing.z)/14.);}
   hem*=1.-.80*min(bl,1.);
@@ -328,7 +338,7 @@ void main(){
   o=vec4(a*.25,b*.25,c/3.,1.);
 }</script>
 <script type="x-shader" id="fsMain">precision highp float;precision highp int;out vec4 o;
-uniform sampler2D tDet,tBase,tP,tW,tFilm,tNz,tG0,tG1,tD;
+uniform vec4 uFm;uniform sampler2D tDet,tBase,tP,tW,tFilm,tNz,tG0,tG1,tD;
 uniform vec2 uOne,uView,uCam,uWorld,uTone,uKP,uKW,uKG,uKE;uniform float uSc,uT;
 uniform int uHn;uniform vec4 uH0[18],uH1[18];uniform vec4 uH2[18],uH3[18];uniform vec4 uF[2];uniform vec4 uD;
 const float K=.40;
@@ -386,7 +396,7 @@ void main(){
   vec4 d1=texture(tDet,q/256.),d2=texture(tDet,RT*q/256.*.83+.37);
   float bm=smoothstep(.42,.58,B.a);vec2 s1=d1.rg*2.-1.,s2=(d2.rg*2.-1.)*RT;
   vec2 mi=mix(s1,s2,bm);float cav=mix(d1.b,d2.b,bm),po=mix(d1.a,d2.a,bm);
-  vec3 F=texture(tFilm,p/uWorld).rgb;
+  vec3 F=texture(tFilm,p*uFm.zw+uFm.xy).rgb;
   // pigment
   float mel=uTone.x*(.55+1.5*B.g)+smoothstep(.55,.95,B.g)*.9,hem=G0.z,pur=G0.w,tight=G1.x*2.,pale=G1.y*2.,core=G1.z,cr=G1.w/.6;
   hem+=po*.35*(1.-tight);

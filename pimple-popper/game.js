@@ -35,20 +35,25 @@ const sfx = (() => {
     [oozeF, oozeG] = loop('bandpass', 420, 5); [ooze] = [1];
     [wipeF, wipeG] = loop('bandpass', 1500, .7); [gushF, gushG] = loop('bandpass', 1100, .55); [rumF, rumG] = loop('lowpass', 150, .8);
   }
+  let deep = 0; const late = t => deep ? ac.currentTime + (t - ac.currentTime) * 2.6 : t; // in slow motion everything drops up to an octave and takes longer. What is low already drops less, or a phone's speaker would lose it
+  const sink = f => f * lerp(.92, .5, clamp((f - 80) / 420))
   function burst(t, f0, f1, q, len, g, type = 'bandpass') {
+    if (deep) { t = late(t); f0 = sink(f0); f1 = sink(f1); len *= 2.2; }
     const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = type; f.Q.value = q;
     f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
     const a = ac.createGain(); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .0015); a.gain.exponentialRampToValueAtTime(.0004, t + len);
     s.connect(f); f.connect(a); a.connect(out); s.start(t, Math.random() * 1.6); s.stop(t + len + .02);
   }
   function tone(t, f0, f1, len, g, type = 'sine') {
+    if (deep) { t = late(t); f0 = sink(f0); f1 = sink(f1); len *= 2.2; }
     const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
     const a = ac.createGain(); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .002); a.gain.exponentialRampToValueAtTime(.0004, t + len);
     o.connect(a); a.connect(out); o.start(t); o.stop(t + len + .02);
   }
   const ok = () => ac && on && ac.state === 'running';
   return {
-    start, get on() { return on; },
+    start, get on() { return on; }, slow(v) { deep = v; },
+    give(k) { if (!ok()) return; const t = ac.currentTime; burst(t, 7600, 3600, .7, .006, .34 + .3 * k, 'highpass'); burst(t, 2100, 1300, 2.6, .014, .30 + .3 * k); tone(t, 610, 240, .022, .20 + .16 * k); }, // the crack as it gives, with nothing after it
     toggle() { on = !on; store.set('sound', on); start(); if (out) out.gain.setTargetAtTime(on ? .73 : 0, ac.currentTime, .02); if (on && ac) tone(ac.currentTime + .03, 520, 420, .09, .12); return on; },
     // stick-slip creak: grains come faster and higher as the skin tightens
     creak(p, tn, big = 0) {
@@ -100,7 +105,7 @@ const sfx = (() => {
     tick(p = 1) { if (ok()) { tone(ac.currentTime, 720 * p, 690 * p, .05, .10); } },
     steel() { if (ok()) { const t = ac.currentTime; tone(t, 3100, 3060, .05, .035); tone(t, 4730, 4700, .03, .02); } },
     gush(k, dt) { // the roar of a stream, breaking up as it dies
-      if (!ac) return; const t = ac.currentTime; gushG.gain.setTargetAtTime(on ? k * .30 * (.82 + .18 * Math.sin(wob * 61)) : 0, t, .016); gushF.frequency.setTargetAtTime(620 + 900 * k + 160 * Math.sin(wob * 13) + 90 * Math.sin(wob * 37), t, .02); rumG.gain.setTargetAtTime(on ? k * .5 : 0, t, .02); wob += dt;
+      if (!ac) return; const t = ac.currentTime; gushG.gain.setTargetAtTime(on ? k * .30 * (.82 + .18 * Math.sin(wob * 61)) : 0, t, .016); gushF.frequency.setTargetAtTime((deep ? .45 : 1) * (620 + 900 * k + 160 * Math.sin(wob * 13) + 90 * Math.sin(wob * 37)), t, .02); rumG.gain.setTargetAtTime(on ? k * .5 : 0, t, .02); wob += dt;
     },
     slice(v) { if (!ok()) return; const t = ac.currentTime; if (t < nextSq) return; nextSq = t + rr(.022, .036); const f = rr(4200, 6200); burst(t, f, f * .7, 1.4, .034, .06 + .16 * clamp(v)); burst(t, rr(900, 1300), 700, 3, .03, .05 + .10 * clamp(v)); }, // a blade through skin
     part(k) { if (!ok()) return; const t = ac.currentTime; burst(t, 3400, 700, 1.3, .085, .34 + .2 * k); tone(t + .02, 190, 90, .08, .20 + .1 * k); }, // the cut falls open
@@ -159,6 +164,7 @@ const feel = (() => {
       late(1 / 0); const wait = Math.max(0, d.t0 + LAG - n), m = k > .75 ? 5 : k > .4 ? 4 : k > .2 ? 3 : 2; if (wait > 130) { go(); go = null; } // the first quarter second of a touch cannot tick
       due = Array.from({ length: m }, (_, i) => ({ at: n + i * 8, till: n + wait + 48 + i * 20, go: i ? null : go })); busy = n + wait + 20 * m;
     },
+    give(ms) { play([Math.round(ms * .55)], [0, 8, 16, 24]); }, // one hard knock, then stillness until it goes
     slip() { play([9, 26, 13], [0, 40]); }, core(w) { play([12, 30, Math.round(80 + 50 * w), 26, 34, 34, 18], [0, 45, 54, 63, 72, 81, 90, 99, 170, 179, 188]); },
     pull(t) { const n = clock(); if (n >= grainAt) { grainAt = n + lerp(150, 26, t) * rr(.75, 1.2); grain(.15 + .85 * t); } }, // fibres giving, faster and harder the closer it is to snapping
     snap() { play([50, 16, 24], [0, 9, 18, 27, 90, 99]); },
@@ -235,12 +241,14 @@ gl.bindTexture(gl.TEXTURE_2D, tDet.t); gl.generateMipmap(gl.TEXTURE_2D);
 /* The skin is drawn off screen in two steps: its shape and flush at half size, for they are smooth, then the fine detail over that.
    Only the parts that changed are drawn again. How finely it is drawn follows what the phone can keep up with. */
 let tP, tW, tG, tS, tM, tB, tD, tL, vw = 1, vh = 1, dpr = 1, rs = 1, rw = 1, rh = 1, sc0 = 1, stale = true;
+let FS3 = [], FM = [0, 0, 1 / W, 1 / H]; // small copies of the film for replays, and where the film lies on the skin
 let quality = clamp(store.get('sharp', 2), .9, clamp(devicePixelRatio || 1, 1, 2));
 function resize() {
   const w0 = vw, h0 = vh; vw = Math.max(1, innerWidth); vh = Math.max(1, innerHeight); if (resize.on) for (const g of [...glass, ...shots]) { g.x *= vw / w0; g.y *= vh / h0; } dpr = clamp(devicePixelRatio || 1, 1, 2);
   const w = cv.width = ov.width = Math.round(vw * dpr), h = cv.height = ov.height = Math.round(vh * dpr), w2 = Math.ceil(w / 2), h2 = Math.ceil(h / 2);
   for (const t of [tP, tW, tG, tS, tM, tB, tD, tL]) drop(t); tD = target(w2, h2); tL = target(w, h); tP = target(w, h, true); tM = target(w, h, true); tS = target(w, h); tW = target(w2, h2, true); tG = pair(w2, h2); tB = target(Math.ceil(w / 4), Math.ceil(h / 4));
   bind('tP', tP.t); bind('tM', tM.t); bind('tS', tS.t); bind('tW', tW.t); bind('tG0', tG.t); bind('tG1', tG.t2); bind('tB', tB.t); bind('tD', tD.t); bind('tL', tL.t); stale = true;
+  if (vw !== w0 || vh !== h0 || !FS3.length) { if (resize.on) endTapes(); const a = 640, c = Math.round(Math.min(1400, a * Math.max(vw, vh) / Math.min(vw, vh))); for (const f of FS3) drop(f); FS3 = [0, 1, 2].map(() => vw > vh ? target(c, a) : target(a, c)); }
   sc0 = Math.max(vw / W, vh / H, Math.min(vw / 390, vh / 800, 1.7), .8);
 }
 resize(); addEventListener('resize', () => { resize.on = 1; resize(); clampCam(); }); for (const k of ['visibilitychange', 'pageshow']) addEventListener(k, () => { stale = true; });
@@ -322,7 +330,7 @@ function newPatch(n, mix) { // mix: a reset, so the numbers and the spot in the 
   for (let c = 0; c < (up > 1 ? 5 : 4); c++) { const at = c ? rr(0, .7) : .9, t = rr(55, 90); for (const b of crop('mini', c ? 5 : 6, 54, 37)) { b.ripe = at + rr(0, .08); b.rip = t; } }
   for (const t of [...many('white', 8 + up), ...many('mini', 7 + up)]) { const q = find(ROOM[t], t === 'mini' ? 60 : 84); if (q) add(t, ...q); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, tBase.f); gl.viewport(0, 0, W, H); gl.useProgram(PB.p); gl.uniform1f(PB.u.uSeed, rr(1, 60)); gl.disable(gl.BLEND); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); stale = true; filmHot = 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tFilm.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); stale = true; filmHot = 0; held = null; endTapes();
   cam.x = cam.tx = B[0].x; cam.y = cam.ty = B[0].y; cam.z = cam.tz = B[0].huge ? fitZ(B[0]) : 1; clampCam(); cam.x = cam.tx; cam.y = cam.ty;
   setTool('fingers'); drawGoals(true); $('end').hidden = true; sayT = 0; $('coach').classList.add('off');
 }
@@ -429,7 +437,7 @@ let oozeNow = 0, oozeWet = 0, gushNow = 0;
 
 function falseStart(b, h) {
   b.false--; h.tn *= .48; b.hv -= 5; if (b.deep) { h.depth = Math.min(h.depth, b.false ? .62 : .22); h.white = lerp(1, .04, h.depth); } sfx.pop(.12); feel.fizzle();
-  const p = poreOf(b, h), a = rr(.3, 2.6); drops.push({ x: p.x + Math.cos(a) * h.r * 1.05, y: p.y + Math.abs(Math.sin(a)) * h.r * 1.05, v: rr(2.2, 2.8), bl: b.deep ? .7 : .1, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T });
+  const p = poreOf(b, h), a = rr(.3, 2.6); drops.push({ id: nid(1), x: p.x + Math.cos(a) * h.r * 1.05, y: p.y + Math.abs(Math.sin(a)) * h.r * 1.05, v: rr(2.2, 2.8), bl: b.deep ? .7 : .1, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T });
   if (!b.deep) for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.3, 2.2), .3, 60);
   say(b.deep ? (b.false ? 'False start. It runs deep, so keep working it.' : 'It is coming to a head now.') : 'Not yet. Let go, then squeeze again.');
 }
@@ -442,10 +450,17 @@ const RH = h => h.r * lerp(1.42, 1.06, h.sag);                // the head's radi
 /* 0..1.4: how much pressure was built, on average, while the skin tightened. */
 const built = h => lerp(.12, 1.4, ss(.54, .78 + .10 * Math.min(h.str, 2.7), h.load / Math.max(h.grown, 1e-4)));
 const holds = pw => pw < .9 ? 0 : lerp(.8, 3, clamp((pw - .9) / 2.3)); // seconds of stream behind a burst
-function breach(b, h, how) { // how: undefined under your fingers, 'cut' by the knife, 'auto' in a chain
+/* The instant a big one gives, everything stops dead: the skin at full stretch, the split just showing. The more pressure behind it, the longer. */
+let held = null;
+function hold(b, h, how, pw) {
+  held = { b, h, how, t: 0, len: lerp(.05, .10, clamp((pw - .8) / 2.8)), k: clamp(pw / 3.6) }; h.sl = null; if (!RM) { const p = poreOf(b, h), z = 1 + .06 * held.k; cam.x = p.x - (p.x - cam.x) / z; cam.y = p.y - (p.y - cam.y) / z; cam.z *= z; } sfx.give(held.k); feel.give(held.len * 1000);
+  if (b.huge && h.main) { if (!tape || tape.h !== h) startTape(b, h); tape.at = tape.t; tape.len = held.len; tape.pw = pw; }
+}
+function breach(b, h, how, now) { // how: undefined under your fingers, 'cut' by the knife, 'auto' in a chain
   const mini = isMini(b), cut = how === 'cut', auto = how === 'auto', q = built(h), own = b.type === 'mini' ? .85 : b.base > .2 ? .5 : .24;
   const m = cut ? lerp(own, 1.25 * lerp(.72, 1.1, clamp(q / 1.2)), h.tn * h.tn) : mini ? Math.max(.85, q) : q; // squeezed tight first, a cut lets it all go at once
   const main = b.huge && h.main, pw = Math.min(main ? 5 : 3.6, h.burst * m * (1 + .4 * clamp(b.ripe))), big = clamp((pw - 1.2) / 1.6), k = clamp(pw / 2.6), p = poreOf(b, h);
+  if (!now && !held && b.big && !auto && pw > .8) return hold(b, h, how, pw);
   h.ot = 1; h.tn = 1; h.pw = pw; h.sj = b.sq; b.hv -= 13 * Math.min(pw, 2); b.fat *= .4;
   if (cut) { h.cut = 1; h.sl = null; h.depth = 0; h.weak = 1; b.false = 0; h.W = deepIn(b) ? lerp(.36, .50, k) : lerp(.22, .42, k); sfx.part(k); b.self = pw > .9 ? .95 : b.tough ? .66 : .5; if (mini) b.auto = 1.2; } // small ones empty themselves
   else { if (!h.weak) weaken(b, h); h.L = lerp(.46, 1.42, k) * rr(.92, 1.08); h.W = lerp(.15, .44, k); sfx.rip(clamp(pw / 2) * (auto ? .4 : 1)); }
@@ -459,7 +474,7 @@ function breach(b, h, how) { // how: undefined under your fingers, 'cut' by the 
     film(p.x, p.y, 15 * Math.min(pw, main ? 4.4 : 2.4), 0, .05, .6, .16);
     for (let i = 0; i < 9 * pw * (auto ? .5 : 1); i++) { const o = crumb(b, p.x, p.y, rr(.7, 1.6), rr(0, .2), rr(240, 560) * (.55 + .25 * pw)); o.wet = 1; o.lump = .1; o.g = 2300; o.vz = rr(150, 300); } // a fine spray all round
     const best = h.load / h.grown > h.mir && b.sq > 1; if ((!b.huge || main) && (best || b.big && !auto && rnd() < clamp((pw - .75) / 1.3) * .88)) { shootMirror(b, h, pw, best, 0, main ? 1.5 : 1); if (main && pw > 2) for (let i = 1; i <= b.huge; i++) shootMirror(b, h, pw, 0, i, rr(1.05, 1.35)); } // a strong one usually reaches the glass
-  } else { drops.push({ x: p.x + rr(-3, 3), y: p.y + h.r * 1.75, v: rr(1.5, 2.1), bl: b.deep || cut ? .5 : .12, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T }); for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.4, 2.4), .15, 34); }
+  } else { drops.push({ id: nid(1), x: p.x + rr(-3, 3), y: p.y + h.r * 1.75, v: rr(1.5, 2.1), bl: b.deep || cut ? .5 : .12, h: null, b, stay: false, vy: 3, seed: rnd() * 99, trail: 0, t: T }); for (let i = 0; i < 3; i++) crumb(b, p.x, p.y, rr(1.4, 2.4), .15, 34); }
   if (main) return say(pw > 3 ? pick(['ABSOLUTELY MASSIVE.', 'It went off like a volcano.', 'Everything, everywhere, all at once.']) : 'The crater is open. Build it up longer next time and it erupts.');
   if (auto || shots.length) return;
   if (cut) say(mini ? b.type === 'pearl' && !stat.bead++ ? 'One nick and the bead pops out.' : '' : m > .95 ? pick(['Squeezed tight, then one clean cut. Perfect.', 'It was waiting for that.']) : 'Open. Now press beside it to squeeze it out.');
@@ -633,11 +648,12 @@ function stepAfter(b, dt) {
 function give(b, h, v, k, free) { if (!free) { if (b.after[k] <= 0) return; b.after[k] -= v; } addDrop(b, h, v, k === 'blood' ? 1 : .06); }
 
 /* ------------------------------------------------------------------ paste */
-function blob(b, x, y, r, tn, wet) { const o = { x, y, vx: 0, vy: 0, z: 0, vz: 0, r, asp: 1, ang: 0, flat: .92, tone: tn, wet, seed: rnd(), own: b, air: false, age: 0, lump: .13, sz: 1 }; body.push(o); return o; }
+let uid = 0; const nid = n => uid = uid > 9e5 ? n : uid + n; // names, so a replay can follow each blob between frames
+function blob(b, x, y, r, tn, wet) { const o = { id: nid(1), x, y, vx: 0, vy: 0, z: 0, vz: 0, r, asp: 1, ang: 0, flat: .92, tone: tn, wet, seed: rnd(), own: b, air: false, age: 0, lump: .13, sz: 1 }; body.push(o); return o; }
 function crumb(b, x, y, r, tn, sp) { const o = blob(b, x, y, r, tn, .5), a = rnd() * TAU; o.air = true; o.vx = Math.cos(a) * sp * rr(.5, 1.2); o.vy = Math.sin(a) * sp * rr(.5, 1.2); o.vz = rr(60, 120); o.lump = .6; return o; }
 function newStrand(b, h, p) { const c = poreOf(b, h), s = { b, h, n: [], r: p.r, seg: p.r * .46, feed: 0, len: 0, on: true, free: 0, a: rnd() * TAU, w: rnd() * 99, calm: 0 }; strands.push(s); addNode(s, c, p.r * .8, p.t0); return s; }
 function addNode(s, c, r, tn) {
-  const N = s.n, p = N[N.length - 1]; const o = { x: c.x, y: c.y, ox: c.x, oy: c.y, r: r * rr(.90, 1.09), tone: tn, wet: .85, seed: rnd(), kx: 0, ky: 0, own: s.b, st: s };
+  const N = s.n, p = N[N.length - 1]; const o = { id: nid(1), x: c.x, y: c.y, ox: c.x, oy: c.y, r: r * rr(.90, 1.09), tone: tn, wet: .85, seed: rnd(), kx: 0, ky: 0, own: s.b, st: s };
   if (p) { let dx = p.x - c.x, dy = p.y - c.y, l = hyp(dx, dy); if (l < .3) { dx = Math.cos(s.a); dy = Math.sin(s.a); l = 1; } p.x = c.x + dx / l * s.seg; p.y = c.y + dy / l * s.seg; p.ox = p.x; p.oy = p.y; } N.push(o);
 }
 function stepStrand(s, dt) {
@@ -725,13 +741,13 @@ let glass = [], shots = [], gleam = 0, focus = 0, focal = 0; // focal: 0 the ski
 function shootMirror(b, h, pw, best, nth = 0, size = 1) { // nth: more of the same burst, each to another part of the glass
   const p = poreOf(b, h), s = scale(), x0 = (p.x - cam.x) * s + vw / 2, y0 = (p.y - cam.y) * s + vh / 2, R = clamp(Math.min(vw, vh) * .078, 26, 44) * lerp(.85, 1.1, clamp(pw / 2)) * size, top = 78 + R, bot = vh - 150 - R, far = (R * 2.6 + Math.min(b.R, 80) * s * .5) * (nth ? 1.25 : 1), late = nth * rr(.05, .09);
   let x = x0, y = y0, bd = -1e9; for (let i = 0; i < 14; i++) { const a = rnd() * TAU, d = far * rr(.9, 1.25), u = clamp(x0 + Math.cos(a) * d, R * 2.3, vw - R * 2.3), v = clamp(y0 + Math.sin(a) * d, top, Math.max(top, bot)), q = Math.min(hyp(u - x0, v - y0), far) - (v > y0 ? far * .25 : 0) + rnd() * 6 - (nth || size > 1 ? shots.reduce((m, o) => o.main ? Math.max(m, 260 - hyp(o.x - u, o.y - v)) : m, 0) : 0); if (q > bd) { bd = q; x = u; y = v; } }
-  const S = (dx, dy, r, wait) => x + dx > 8 && x + dx < vw - 8 && y + dy > 66 && y + dy < vh - 110 && shots.push({ b, x0, y0, x: x + dx, y: y + dy, r, t: -wait - late, seed: rnd(), best, main: !wait, nth }), dir = Math.atan2(y - y0, x - x0);
+  const S = (dx, dy, r, wait) => x + dx > 8 && x + dx < vw - 8 && y + dy > 66 && y + dy < vh - 110 && shots.push({ id: nid(3), b, x0, y0, x: x + dx, y: y + dy, r, t: -wait - late, seed: rnd(), best, main: !wait, nth }), dir = Math.atan2(y - y0, x - x0);
   // it comes as a spray, not a lump: heavy in the middle, a rattle of drops fanning out past it
   S(0, 0, R, 0); for (let i = 0; i < 5; i++) { const a = dir + rr(-1.5, 1.5), d = R * rr(.9, 2.1); S(Math.cos(a) * d, Math.sin(a) * d, R * rr(.28, .50), rr(.01, .07)); }
   for (let i = 0; i < 46; i++) { const a = dir + rr(-1, 1) * (rnd() < .5 ? 1 : 3.1), d = R * lerp(1.1, 8, rnd() * lerp(.35, 1, rnd())); S(Math.cos(a) * d, Math.sin(a) * d, R * lerp(.21, .06, clamp(d / R / 6)) * rr(.7, 1.35), rr(.005, .13)); }
 }
 function fleck(b, h, dir, w) { // a hard spit leaves a few spots on the glass
-  const p = poreOf(b, h), s = scale(), x0 = (p.x - cam.x) * s + vw / 2, y0 = (p.y - cam.y) * s + vh / 2; for (let i = 0; i < 2 + 4 * w; i++) { const a = dir + rr(-.5, .5), d = rr(40, 150) * s; shots.push({ b, x0, y0, x: clamp(x0 + Math.cos(a) * d, 8, vw - 8), y: clamp(y0 + Math.sin(a) * d, 66, vh - 110), r: i ? rr(2, 5.5) : rr(6, 10), t: -rr(0, .05), seed: rnd() }); }
+  const p = poreOf(b, h), s = scale(), x0 = (p.x - cam.x) * s + vw / 2, y0 = (p.y - cam.y) * s + vh / 2; for (let i = 0; i < 2 + 4 * w; i++) { const a = dir + rr(-.5, .5), d = rr(40, 150) * s; shots.push({ id: nid(3), b, x0, y0, x: clamp(x0 + Math.cos(a) * d, 8, vw - 8), y: clamp(y0 + Math.sin(a) * d, 66, vh - 110), r: i ? rr(2, 5.5) : rr(6, 10), t: -rr(0, .05), seed: rnd() }); }
 }
 const FLY = .08; // seconds from skin to glass
 function stepGlass(dt) {
@@ -746,7 +762,7 @@ function stepGlass(dt) {
   glass = glass.filter(g => g.x > 6 && g.x < vw - 6 && g.y > 62 && g.y < vh - 96); // nothing is left where the bars would stop you wiping it
 }
 const onGlass = () => { let n = 0; for (const g of glass) if (g.r > 2.4) n++; return n; };
-function gob(b, x, y, r, h, asp, ang, lump) { return { b, x, y, r, h, asp, ang, lump, seed: rnd(), tone: rr(.02, .16), age: 0, k: 1, run: 0, vy: 0, tr: 0, wait: 0, stop: 0, lose: 0, soft: 0 }; }
+function gob(b, x, y, r, h, asp, ang, lump) { return { id: nid(1), b, x, y, r, h, asp, ang, lump, seed: rnd(), tone: rr(.02, .16), age: 0, k: 1, run: 0, vy: 0, tr: 0, wait: 0, stop: 0, lose: 0, soft: 0 }; }
 function thin(max) { // a mirror that is already plastered gives up its oldest specks, so there is always room for the next hit
   for (const least of [3, 6, 12]) { let cut = glass.length - max; if (cut <= 0) return; glass = glass.filter(g => cut <= 0 || g.r > least || g.age < .5 || (cut--, false)); }
 }
@@ -769,8 +785,8 @@ function smack(q) { if (q.main && glass.length > 1500) thin(1250); // it flatten
   } else if (r > 5) sfx.splat(r * .5);
 }
 function buildGlass() { // both layers in screen pixels
-  bG.n = 0; for (const g of glass) bG.add(g.x, g.y, g.r * (.4 + .6 * g.k), g.h, g.asp, g.ang, g.tone, .9, g.seed, g.lump, g.soft, 0);
-  for (const q of shots) { if (q.t <= 0) continue; const t = clamp(q.t / FLY), z = .10 + .90 * Math.pow(t, 2.4), k = Math.pow(t, 1.35), x = lerp(q.x0, q.x, k), y = lerp(q.y0, q.y, k), a = Math.atan2(q.y - q.y0, q.x - q.x0), r = q.r * z * .82; for (let i = 0; i < 3; i++) { const u = i * .055 * (1 - t * .7), kk = Math.pow(Math.max(0, t - u), 1.35), f = 1 - i * .26; bG.add(lerp(q.x0, q.x, kk), lerp(q.y0, q.y, kk), r * f, clamp(r * .5 * f, 1.5, 11), 1.12, a, .08, 1, q.seed + i * .1, .22, 0, 0); } }
+  bG.n = 0; for (const g of glass) bG.add(g.x, g.y, g.r * (.4 + .6 * g.k), g.h, g.asp, g.ang, g.tone, .9, g.seed, g.lump, g.soft, g.id);
+  for (const q of shots) { if (q.t <= 0) continue; const t = clamp(q.t / FLY), z = .10 + .90 * Math.pow(t, 2.4), k = Math.pow(t, 1.35), x = lerp(q.x0, q.x, k), y = lerp(q.y0, q.y, k), a = Math.atan2(q.y - q.y0, q.x - q.x0), r = q.r * z * .82; for (let i = 0; i < 3; i++) { const u = i * .055 * (1 - t * .7), kk = Math.pow(Math.max(0, t - u), 1.35), f = 1 - i * .26; bG.add(lerp(q.x0, q.x, kk), lerp(q.y0, q.y, kk), r * f, clamp(r * .5 * f, 1.5, 11), 1.12, a, .08, 1, q.seed + i * .1, .22, 0, q.id - i); } }
 }
 function wipeGlass(x, y, dx, dy, l, eff) { // pad position and stroke in world units
   if (!glass.length) return 0; const s = scale(), R = pad.R * s, X = (x - cam.x) * s + vw / 2, Y = (y - cam.y) * s + vh / 2, L = l * s; let got = 0;
@@ -779,7 +795,7 @@ function wipeGlass(x, y, dx, dy, l, eff) { // pad position and stroke in world u
 }
 /* ------------------------------------------------------------------ fluid */
 function addDrop(b, h, v, bl) {
-  let d = drops.find(o => o.h === h && o.stay); if (!d) { d = { x: b.x + h.x, y: b.y + h.y, v: 0, bl, h, b, stay: true, vy: 0, seed: rnd() * 99, trail: 0 }; drops.push(d); }
+  let d = drops.find(o => o.h === h && o.stay); if (!d) { d = { id: nid(1), x: b.x + h.x, y: b.y + h.y, v: 0, bl, h, b, stay: true, vy: 0, seed: rnd() * 99, trail: 0 }; drops.push(d); }
   d.bl = (d.bl * d.v + bl * v) / (d.v + v || 1); d.v += v; d.t = T;
 }
 function stepDrops(dt) {
@@ -926,7 +942,7 @@ function cutTo(x, y) {
   for (let i = 1; i <= n; i++) {
     const X = lerp(x0, x, i / n), Y = lerp(y0, y, i / n); knife.x = X; knife.y = Y;
     for (const b of B) if (!b.done && hyp(b.x - X, b.y - Y) < b.R * 1.4) for (const h of b.heads) {
-      if (h.ot) continue; const c = poreOf(b, h), q = span(b, h), d = hyp(c.x - X, c.y - Y);
+      if (h.ot || held && held.h === h) continue; const c = poreOf(b, h), q = span(b, h), d = hyp(c.x - X, c.y - Y);
       if (!h.sl) { if (d < q.reach) { h.sl = { x0: X, y0: Y, x1: X, y1: Y }; knife.hit++; b.hv -= 1.2; } continue; }
       h.sl.x1 = X; h.sl.y1 = Y; if (d > q.reach * 1.04 || halfOf(h.sl) >= q.most) endCut(b, h);
     }
@@ -938,7 +954,7 @@ function endCut(b, h) {
   const mx = (l.x0 + l.x1) / 2 - c.x, my = (l.y0 + l.y1) / 2 - c.y, R = RH(h); h.ta = Math.atan2(l.y1 - l.y0, l.x1 - l.x0); h.L = clamp(half / R, .5, 2.1);
   if (deepIn(b)) { h.x += mx; h.y += my; h.wx = h.wy = 0; } else { const w = hyp(mx, my) / R, k = w > .42 ? .42 / w : 1; h.wx = mx / R * k; h.wy = my / R * k; }
   const x = c.x + mx, y = c.y + my, lo = l.y1 > l.y0 ? 1 : -1; film(x, y, 2, 0, .75, .4, .1, 1, h.ta, half / 2 + 1.5); // a thread of blood along it, and one drop that runs
-  drops.push({ x: x + Math.cos(h.ta) * half * .8 * lo, y: y + Math.sin(h.ta) * half * .8 * lo + 2, v: isMini(b) ? .7 : rr(1.4, 2.4), bl: .95, h: null, b, stay: false, vy: 2, seed: rnd() * 99, trail: 0, t: T }); breach(b, h, 'cut'); if (!isMini(b)) knife.cut = b;
+  drops.push({ id: nid(1), x: x + Math.cos(h.ta) * half * .8 * lo, y: y + Math.sin(h.ta) * half * .8 * lo + 2, v: isMini(b) ? .7 : rr(1.4, 2.4), bl: .95, h: null, b, stay: false, vy: 2, seed: rnd() * 99, trail: 0, t: T }); breach(b, h, 'cut'); if (!isMini(b)) knife.cut = b;
 }
 const dropCuts = () => { for (const b of B) for (const h of b.heads) h.sl = null; };
 function liftKnife() {
@@ -975,7 +991,9 @@ function advise(dt) { // speak up about technique, sparingly
   if (m) { say(m); hand.warned = 2.6; }
 }
 function frame(real) {
-  const d = Math.min(real, .05), h = 1 / 100, n = Math.max(1, Math.ceil(d / h)); for (let i = 0; i < n; i++) step(d / n);
+  if (reel.on) return roll(real); if (tape) tape.t += real; watch(real);
+  if (held) { held.t += real; if (held.t < held.len - .004) { sfx.ooze(0, 0, real); sfx.gush(0, real); feel.frame(); return; } const q = held; held = null; if (B.includes(q.b) && !q.h.ot) breach(q.b, q.h, q.how, 1); }
+  const d = Math.min(real, .05), h = 1 / 100, n = Math.max(1, Math.ceil(d / h)); for (let i = 0; i < n && !held; i++) step(d / n);
   sfx.ooze(gushNow ? 0 : oozeNow, oozeWet, real); sfx.gush(gushNow, real); if (!gushNow && (hand.on || loop.on || twz.on && twz.ten < .12)) feel.ooze(oozeNow); feel.frame(); sfx.wipe(pad.on ? pad.v * .5 : 0); advise(real);
   stepGlass(real); shake *= Math.exp(-real * 9); cam.kick *= Math.exp(-real * 9); if (cam.kick < 1e-4) cam.kick = 0; if (lean < 1e-4) lean = 0;
   if (pan.on || Math.abs(cam.vx) + Math.abs(cam.vy) > 2) { if (!pan.on) { cam.tx += cam.vx * real; cam.ty += cam.vy * real; const k = Math.exp(-real * 4.5); cam.vx *= k; cam.vy *= k; } clampCam(); cam.x = cam.tx; cam.y = cam.ty; }
@@ -1009,18 +1027,18 @@ function D(x, y) { if (!fw) return [0, 0]; let a = 0, b = 0; for (let i = 0; i <
 function mapFwd(x, y) { if (!fw) return [x, y]; let d = D(x, y); for (let i = 0; i < 3; i++) d = D(x + d[0], y + d[1]); return [x + d[0], y + d[1]]; }
 function build(sx, sy) {
   bP.n = bW.n = 0; const hx = vw / scale() / 2 + 40, hy = vh / scale() / 2 + 40, vis = (x, y) => Math.abs(x - cam.x) < hx && Math.abs(y - cam.y) < hy;
-  const put = (x, y, r, h, asp, ang, tn, wet, sd, lump, soft = 0) => bP.add(x, y, r, Math.min(h, 16), asp, ang, tn, wet, sd, lump, soft, 0);
-  for (const s of strands) for (let i = 0; i < s.n.length; i++) { const o = s.n[i]; if (!vis(o.x, o.y)) continue; const p = mapFwd(o.x, o.y), t = Math.min(1, .72 + i * .10, s.on ? 1 : .62 + (s.n.length - 1 - i) * .12); put(p[0], p[1], o.r * t, o.r * t, 1, 0, o.tone, o.wet, o.seed, .30); }
-  for (const o of body) { if (!vis(o.x, o.y)) continue; const p = o.air ? [o.x, o.y] : mapFwd(o.x, o.y), k = 1 + o.z * .010; const sf = o.cream ? 1 - clamp(o.puddle || 0) : 0; put(p[0], p[1] - o.z * .32, o.r * k * (1 + .42 * sf), o.r * k * o.flat * (1 + .35 * sf), o.asp, o.ang, o.tone, o.wet, o.seed, o.lump, sf); if (o.z > .5) bW.add(p[0] + o.z * .50, p[1] + o.z * .58, o.r * 1.5 + o.z * .06, 0, o.asp, o.ang, 0, 0, 0, 0, 0, clamp(1.2 - o.z * .008, .3, 1)); }
-  for (const k of links) { const a = mapFwd(k.a.x, k.a.y), pb = k.pore ? poreOf(k.pore.b, k.pore.h) : k.b, b = mapFwd(pb.x, pb.y); if (!vis(a[0], a[1])) continue; const za = (k.a.z || 0) * .32, zb = (pb.z || 0) * .32, l = hyp(a[0] - b[0], a[1] - b[1]), st = clamp(k.len / Math.max(l, k.len), .22, 1), n = Math.min(40, Math.ceil(l / 1.1)); for (let i = 1; i < n; i++) { const t = i / n, m = 4 * t * (1 - t), r = (k.goo ? Math.min(k.a.r, k.b.r) * 1.15 : k.r) * lerp(1, st, .35 + .65 * m), fl = k.goo ? (k.a.flat + k.b.flat) / 2 : 1; put(lerp(a[0], b[0], t), lerp(a[1] - za, b[1] - zb, t) + m * 1.2, r, r * fl, 1, 0, k.tone, k.wet, i * .17, .15, k.goo ? 1 : 0); } }
+  const put = (x, y, r, h, asp, ang, tn, wet, sd, lump, soft = 0, id = 0) => bP.add(x, y, r, Math.min(h, 16), asp, ang, tn, wet, sd, lump, soft, id); let cid = 16e6;
+  for (const s of strands) for (let i = 0; i < s.n.length; i++) { const o = s.n[i]; if (!vis(o.x, o.y)) continue; const p = mapFwd(o.x, o.y), t = Math.min(1, .72 + i * .10, s.on ? 1 : .62 + (s.n.length - 1 - i) * .12); put(p[0], p[1], o.r * t, o.r * t, 1, 0, o.tone, o.wet, o.seed, .30, 0, o.id); }
+  for (const o of body) { if (!vis(o.x, o.y)) continue; const p = o.air ? [o.x, o.y] : mapFwd(o.x, o.y), k = 1 + o.z * .010; const sf = o.cream ? 1 - clamp(o.puddle || 0) : 0; put(p[0], p[1] - o.z * .32, o.r * k * (1 + .42 * sf), o.r * k * o.flat * (1 + .35 * sf), o.asp, o.ang, o.tone, o.wet, o.seed, o.lump, sf, o.id); if (o.z > .5) bW.add(p[0] + o.z * .50, p[1] + o.z * .58, o.r * 1.5 + o.z * .06, 0, o.asp, o.ang, 0, 0, o.id, 0, 0, clamp(1.2 - o.z * .008, .3, 1)); }
+  for (const k of links) { if (!k.id) k.id = nid(1); const a = mapFwd(k.a.x, k.a.y), pb = k.pore ? poreOf(k.pore.b, k.pore.h) : k.b, b = mapFwd(pb.x, pb.y); if (!vis(a[0], a[1])) continue; const za = (k.a.z || 0) * .32, zb = (pb.z || 0) * .32, l = hyp(a[0] - b[0], a[1] - b[1]), st = clamp(k.len / Math.max(l, k.len), .22, 1), n = Math.min(40, Math.ceil(l / 1.1)); for (let i = 1; i < n; i++) { const t = i / n, m = 4 * t * (1 - t), r = (k.goo ? Math.min(k.a.r, k.b.r) * 1.15 : k.r) * lerp(1, st, .35 + .65 * m), fl = k.goo ? (k.a.flat + k.b.flat) / 2 : 1; put(lerp(a[0], b[0], t), lerp(a[1] - za, b[1] - zb, t) + m * 1.2, r, r * fl, 1, 0, k.tone, k.wet, i * .17, .15, k.goo ? 1 : 0, 2e6 + k.id % 2e5 * 40 + i); } }
   for (const b of B) for (const h of b.heads) { const q = h.ot && h.q[0]; if (!q || q.k !== 'core' || q.go) continue; // firm, pale and wedged between the lips
     const R = coreSee(q), j = h.jit * 1.3, c = mapFwd(b.px + h.x + h.wx * RH(h) + Math.sin(T * 187) * j, b.py + h.y + h.wy * RH(h) + Math.sin(T * 151) * j), ca = Math.cos(h.ta), sa = Math.sin(h.ta), z = R * lerp(.26, .92, q.e), tn = q.sac ? lerp(-1.3, -1.9, ss(0, .5, q.e)) : lerp(-.30, -.95, ss(0, .5, q.e));
-    put(c[0], c[1], R * 1.02, z, 1.26, h.ta, tn, .9, h.sd, .10); put(c[0] + ca * R * .45, c[1] + sa * R * .45, R * .7, z * .72, 1.1, h.ta, tn, .9, h.sd * .7, .10, 1);
-    if (q.e > .28) for (let i = 0; i < q.th; i++) { const a = h.ta + Math.PI / 2 + (i & 1 ? Math.PI : 0) + (i < 2 ? .5 : -.6), d0 = R * .82, d1 = R * lerp(1.15, 1.75, q.e); for (let k = 0; k <= 7; k++) { const t = k / 7, d = lerp(d0, d1, t); put(c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d, lerp(.85, .5, 4 * t * (1 - t)), lerp(z * .7, 1.1, t), 1, 0, -.3, 1, .3, 0); } } }
+    put(c[0], c[1], R * 1.02, z, 1.26, h.ta, tn, .9, h.sd, .10, 0, cid++); put(c[0] + ca * R * .45, c[1] + sa * R * .45, R * .7, z * .72, 1.1, h.ta, tn, .9, h.sd * .7, .10, 1, cid++);
+    if (q.e > .28) for (let i = 0; i < q.th; i++) { const a = h.ta + Math.PI / 2 + (i & 1 ? Math.PI : 0) + (i < 2 ? .5 : -.6), d0 = R * .82, d1 = R * lerp(1.15, 1.75, q.e); for (let k = 0; k <= 7; k++) { const t = k / 7, d = lerp(d0, d1, t); put(c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d, lerp(.85, .5, 4 * t * (1 - t)), lerp(z * .7, 1.1, t), 1, 0, -.3, 1, .3, 0, 0, cid++); } } }
   for (const b of B) if (b.type === 'pearl') for (const h of b.heads) if (h.ot && h.q.length) { const e = clamp(h.em), R = h.q[0].r * lerp(.62, .98, e), c = mapFwd(b.px + h.x + h.wx * RH(h), b.py + h.y + h.wy * RH(h)); put(c[0], c[1], R, R * lerp(.34, .95, e), 1, 0, -1.95, .6, h.sd, .03); } // the bead shows in the cut
   for (const b of B) for (const h of b.heads) if (!h.ot && h.weak && h.tn > HUSH) { // a bead wells up at the weak point just before it goes
     const k = ss(HUSH, 1, h.tn), R = h.r * 1.42, p = mapFwd(b.px + h.x + h.wx * R, b.py + h.y + h.wy * R), q = lerp(.4, 2.7, k); put(p[0], p[1], q, q * .8, 1.1, h.ta, .10, 1, h.sd, .05); bW.add(p[0], p[1] + q * .5, q * 2, q * .5, 1, 0, b.deep ? .6 : .03, 0, 0, 0, 0, 0); }
-  for (const d of drops) { if (!vis(d.x, d.y)) continue; const p = mapFwd(d.x, d.y), r = d.r * 1.72; bW.add(p[0], p[1], r, d.r, 1, 0, d.bl, 0, 0, 0, 0, 0); if (!d.stay) bW.add(p[0] - .4, p[1] - d.r * .9, r * .74, d.r * .7, 1, 0, d.bl, 0, 0, 0, 0, 0); }
+  for (const d of drops) { if (!vis(d.x, d.y)) continue; const p = mapFwd(d.x, d.y), r = d.r * 1.72; bW.add(p[0], p[1], r, d.r, 1, 0, d.bl, 0, d.id, 0, 0, 0); if (!d.stay) bW.add(p[0] - .4, p[1] - d.r * .9, r * .74, d.r * .7, 1, 0, d.bl, 0, d.id + .5, 0, 0, 0); }
 }
 let filmHot = 0;
 function drawFilm() { // true if the film was touched
@@ -1044,14 +1062,35 @@ function findMuck(X, Y, s) {
 }
 let epoch = 0, pasteKey = 0, wasFocal = 0, wasGleam = 0;
 function globals(u, X, Y, s, ax, fg) {
-  gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uCam, X, Y); gl.uniform2f(u.uWorld, W, H); gl.uniform2f(u.uTone, tone[0], tone[1]); gl.uniform1f(u.uSc, s); gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD);
+  gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uCam, X, Y); gl.uniform2f(u.uWorld, W, H); gl.uniform2f(u.uTone, tone[0], tone[1]); gl.uniform1f(u.uSc, s); gl.uniform4fv(u.uF, UF); gl.uniform4fv(u.uD, UD); gl.uniform4f(u.uFm, ...FM);
 }
-function draw() {
-  const ax = hands(); build(); if (drawFilm()) epoch++; const s = scale(), jx = shake > .05 ? Math.sin(T * 210) * shake / s : 0, jy = shake > .05 ? Math.sin(T * 173 + 1) * shake / s : 0, X = cam.x + jx, Y = cam.y + jy, uv = [X, Y, 2 * s / vw, -2 * s / vh], hx = vw / s / 2, hy = vh / s / 2;
-  const fine = focal > .5 ? .5 : 1, qw = Math.min(cv.width, Math.round(vw * quality * fine)), qh = Math.min(cv.height, Math.round(vh * quality * fine)); if (qw !== rw || qh !== rh) { rw = qw; rh = qh; stale = true; } rs = rw / vw; // while the eye is on the glass the skin is out of focus, so it need not be drawn finely
-  if (stale) { epoch++; TK.fill(0); } const gw = Math.ceil(rw / 2), gh = Math.ceil(rh / 2);
+function splitting(b, h) { // the frozen instant: a hairline split at full stretch
+  const e = ss(0, 1, held.t / held.len), R = h.r * 1.5; if (!h.weak) weaken(b, h);
+  return [[b.px + h.x, b.py + h.y, R * 1.06, Math.min(1, h.white * 1.25)], [.45, 0, (1.6 + 5.6 * (1 - h.depth)) * (b.huge ? 2.6 : 1.25), 1], [h.ta, lerp(.50, .92, e), lerp(.07, .20, e), 1], [h.wx, h.wy, .12, h.sd]];
+}
+function look() { // everything a picture is made of, apart from the sprites
+  const ax = hands(); build(); const adds = tape && bFa.n ? bFa.a.slice(0, bFa.n * 12) : null; if (drawFilm()) epoch++; const s = scale(), jt = held ? T + held.t : T, tremor = held ? Math.max(shake, 3.2 * held.k * (1 - held.t / held.len) * !RM) : shake, jx = tremor > .05 ? Math.sin(jt * 210) * tremor / s : 0, jy = tremor > .05 ? Math.sin(jt * 173 + 1) * tremor / s : 0, X = cam.x + jx, Y = cam.y + jy, hx = vw / s / 2, hy = vh / s / 2;
   UW.fill(0); if (!RM) waves.slice(-2).forEach((q, i) => { const a = q.a * Math.pow(1 - q.r / q.far, 1.2); if (a > .01) UW.set([q.x, q.y, q.r, a], i * 4); });
   const grp = hand.b && grip(hand.b), fc = grp ? [grp.x + hand.ox * .5, grp.y + hand.oy * .5, Math.max(grp.R, 17), hand.b.seed] : [0, 0, 0, 0], rp = tool === 'loop' && loop.p > .01 ? [loop.x, loop.y, 8.5, loop.p] : [0, 0, 8.5, 0];
+  const seen = [], beatT = Math.floor(T * 30) / 30; // slow things move in small steps, so the skin between can rest
+  for (const b of hand.b ? [hand.b, ...B.filter(b => b !== hand.b)] : B) {
+    if (Math.abs(b.x - X) > hx + b.reach || Math.abs(b.y - Y) > hy + b.reach) continue;
+    let tg = Math.round(b.tight * 200) / 200; const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, throb = b.base && !b.done && !RM ? 1 + .035 * (1 - dr) * Math.pow(Math.max(0, Math.sin(beatT * 5.2 + b.seed * 20)), 3) : 1;
+    let hh = b.H * lerp(1, b.done ? lerp(.20, -.40, b.hol) : .34, dr) * b.hk * throb * (1 + (.70 * act * (1 - dr) + .46 * tg) * Math.min(1, 19 / b.H)), k = clamp(b.cal * 3);
+    const tight = held && held.b === b; if (tight) { hh *= 1 + .20 * held.k; tg = 1; }
+    seen.push({ b, x: b.x, y: b.y, reach: b.reach, b0: [b.px, b.py, b.R * (1 + .06 * tg), hh], b1: [b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .20 + (b.sore || 0) * .5, tg * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], b2: [Math.cos(b.ang), Math.sin(b.ang), b.asp, b.pale * lerp(1, .3, dr)],
+      heads: b.heads.map(h => { if (tight && held.h === h) return splitting(b, h); const j = h.jit * 1.3, q = h.q[0], rp = h.ot ? 0 : Math.round(clamp(b.ripe) ** 2 * 64) / 64; return [
+        [b.px + h.x + Math.sin(T * 199) * j, b.py + h.y + Math.sin(T * 163) * j, h.ot ? RH(h) * lerp(1, .72, b.cal) : h.r * (1 + .42 * h.tn + .34 * rp), Math.min(1, h.white * (1 + .5 * rp))],
+        [h.open * lerp(1, .42, b.cal) * (h.q.length ? .8 : 1), 0, h.ot ? lerp(6.2, .5, Math.min(1, h.sag * 1.25)) + (q && q.k === 'core' && !q.go ? 6.5 * q.e : 0) : (1.6 + 1.9 * rp + (3.9 + 1.7 * built(h)) * h.tn) * (1 - h.depth * .8) * (1 + .5 * clamp((h.r - 8) / 8)) * (b.huge ? h.main ? 2.6 : 2.2 : 1), h.ot ? (h.q.length ? 1 : 0) : Math.max(h.tn, .55 * rp)],
+        [h.ta, h.ot ? h.tl * lerp(1, .50, k) : 0, h.ot ? h.tw * lerp(1, .20, k) : 0, h.weak && !h.depth ? h.ot ? .5 * (1 - h.sag) : ss(.5, .97, h.tn) : 0],
+        [h.wx, h.wy, h.ot ? clamp(h.tl * 1.1) * lerp(1, .55, h.sag) * lerp(1, .16, k) : 0, h.cut ? -h.sd - .01 : h.sd]]; }) });
+  }
+  return { X, Y, x: cam.x, y: cam.y, s, ax, fc, rp, seen, focal, gleam, adds, live: true };
+}
+function draw() {
+  const S = reel.on ? reel.S : look(); if (!S) return; const { X, Y, s, ax, fc, rp, seen, focal } = S, uv = [X, Y, 2 * s / vw, -2 * s / vh], hx = vw / s / 2, hy = vh / s / 2; if (reel.on) soak();
+  const fine = focal > .5 ? .5 : 1, qw = Math.min(cv.width, Math.round(vw * quality * fine)), qh = Math.min(cv.height, Math.round(vh * quality * fine)); if (qw !== rw || qh !== rh) { rw = qw; rh = qh; stale = true; } rs = rw / vw; // while the eye is on the glass the skin is out of focus, so it need not be drawn finely
+  if (stale) { epoch++; TK.fill(0); } const gw = Math.ceil(rw / 2), gh = Math.ceil(rh / 2);
   VF.set([X, Y, s, rw, rh, tone[0], tone[1], ...ax, ...fc, ...rp]); VF.set(UW, 19); VF.set(UF, 27); VF.set(UD, 35); VI[39] = epoch; const vk = mix32(VI, 0, 40, 7);
   // paste and fluid, only when they or the view have moved
   const pk = mix32(VI, 0, 5, bP.sum(bW.sum(1))) || 1, muck = bP.n + bW.n > 0;
@@ -1060,18 +1099,6 @@ function draw() {
     for (const [t, b, p, w, h] of [[tP, bP, PP, rw, rh], [tW, bW, PW, gw, gh]]) if (b.n || t.full) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); b.draw(p, uv); t.full = b.n; }
   }
   gl.disable(gl.BLEND); if (muck) findMuck(X, Y, s);
-  const seen = [], beatT = Math.floor(T * 30) / 30; // slow things move in small steps, so the skin between can rest
-  for (const b of hand.b ? [hand.b, ...B.filter(b => b !== hand.b)] : B) {
-    if (Math.abs(b.x - X) > hx + b.reach || Math.abs(b.y - Y) > hy + b.reach) continue;
-    const act = hand.b === b ? Math.max(0, hand.s) : 0, dr = b.done ? 1 : b.drain, tg = Math.round(b.tight * 200) / 200, throb = b.base && !b.done && !RM ? 1 + .035 * (1 - dr) * Math.pow(Math.max(0, Math.sin(beatT * 5.2 + b.seed * 20)), 3) : 1;
-    const hh = b.H * lerp(1, b.done ? lerp(.20, -.40, b.hol) : .34, dr) * b.hk * throb * (1 + (.70 * act * (1 - dr) + .46 * tg) * Math.min(1, 19 / b.H)), k = clamp(b.cal * 3);
-    seen.push({ x: b.x, y: b.y, reach: b.reach, b0: [b.px, b.py, b.R * (1 + .06 * tg), hh], b1: [b.red * lerp(1, .74, dr) * lerp(1, .34, b.cal) + act * .20 + (b.sore || 0) * .5, tg * (1 - dr * .7), b.purple * lerp(1, .6, dr) * lerp(1, .5, b.cal), b.seed], b2: [Math.cos(b.ang), Math.sin(b.ang), b.asp, b.pale * lerp(1, .3, dr)],
-      heads: b.heads.map(h => { const j = h.jit * 1.3, q = h.q[0], rp = h.ot ? 0 : Math.round(clamp(b.ripe) ** 2 * 64) / 64; return [
-        [b.px + h.x + Math.sin(T * 199) * j, b.py + h.y + Math.sin(T * 163) * j, h.ot ? RH(h) * lerp(1, .72, b.cal) : h.r * (1 + .42 * h.tn + .34 * rp), Math.min(1, h.white * (1 + .5 * rp))],
-        [h.open * lerp(1, .42, b.cal) * (h.q.length ? .8 : 1), 0, h.ot ? lerp(6.2, .5, Math.min(1, h.sag * 1.25)) + (q && q.k === 'core' && !q.go ? 6.5 * q.e : 0) : (1.6 + 1.9 * rp + (3.9 + 1.7 * built(h)) * h.tn) * (1 - h.depth * .8) * (1 + .5 * clamp((h.r - 8) / 8)) * (b.huge ? h.main ? 2.6 : 2.2 : 1), h.ot ? (h.q.length ? 1 : 0) : Math.max(h.tn, .55 * rp)],
-        [h.ta, h.ot ? h.tl * lerp(1, .50, k) : 0, h.ot ? h.tw * lerp(1, .20, k) : 0, h.weak && !h.depth ? h.ot ? .5 * (1 - h.sag) : ss(.5, .97, h.tn) : 0],
-        [h.wx, h.wy, h.ot ? clamp(h.tl * 1.1) * lerp(1, .55, h.sag) * lerp(1, .16, k) : 0, h.cut ? -h.sd - .01 : h.sd]]; }) });
-  }
   // split the screen only where it is crowded, so each pixel looks at a handful of spots, and keep the clean parts apart from the mucky ones
   const slip = 6 + Math.max(hyp(UD[0], UD[1]), hyp(UD[2], UD[3])), kx = 2 * hx / rw, ky = 2 * hy / rh, cu = vw / rw / NM, cv_ = vh / rh / NM, part = Math.max(90, Math.sqrt(vw * vh) / 9); let nt = 0, dirty = 0, area = 0, mf = 0;
   const dirt = (x0, y0, x1, y1) => { const a = Math.floor(x0 * cu), b = Math.min(mc, Math.ceil(x1 * cu)), c = Math.floor((rh - y1) * cv_), d = Math.min(mr, Math.ceil((rh - y0) * cv_)), w = mc + 1, n = MG[d * w + b] - MG[c * w + b] - MG[d * w + a] + MG[c * w + a]; mf = MF[d * w + b] - MF[c * w + b] - MF[d * w + a] + MF[c * w + a] | 0; return n === 0 ? 0 : n < (b - a) * (d - c) ? 1 : 2; };
@@ -1107,7 +1134,7 @@ function draw() {
     }
     gl.disable(gl.SCISSOR_TEST);
   }
-  present(dirty > 0 || stale || dev); overlay(X, Y, s); stale = false;
+  present(dirty > 0 || stale || dev, S); if (S.live) { overlay(X, Y, s); if (tape) keepFrame(S); } stale = false;
 }
 /* Muck on the mirror is lit once and kept. Only the squares where something has landed, run or been wiped are done again. */
 const GC = 8, GR = 16, GN = GC * GR, GK = new Int32Array(GN), GH = new Int32Array(GN), GM = new Uint8Array(GR), GD = new Uint8Array(GR); // the last fingerprint of each square, the new one, which have muck, which need doing
@@ -1119,7 +1146,7 @@ function runs(M, inv, f) { // boxes of squares that are set: along each row, joi
 }
 const boxed = (w, h) => (x, y, x1, y1) => { const a = Math.floor(x * w / GC), c = h - Math.floor(y1 * h / GR); gl.scissor(a, c, Math.floor(x1 * w / GC) - a, h - Math.floor(y * h / GR) - c); gl.drawArrays(gl.TRIANGLES, 0, 3); };
 function drawMirror(mw, mh) { // true if any of it changed
-  buildGlass(); GH.fill(0); const I = bG.i;
+  GH.fill(0); const I = bG.i;
   for (let i = 0, a = bG.a, n = bG.n * 12; i < n; i += 12) {
     const R = a[i + 2] * Math.max(1, a[i + 4]) + 12, x0 = Math.max(0, Math.floor((a[i] - R) / vw * GC)), x1 = Math.min(GC - 1, Math.floor((a[i] + R) / vw * GC)), y0 = Math.max(0, Math.floor((a[i + 1] - R) / vh * GR)), y1 = Math.min(GR - 1, Math.floor((a[i + 1] + R) / vh * GR)); if (x1 < x0 || y1 < y0) continue; const k = mix32(I, i, 12, 7) | 1;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) GH[y * GC + x] = Math.imul(GH[y * GC + x] ^ k, 0x01000193) || 1;
@@ -1131,10 +1158,77 @@ function drawMirror(mw, mh) { // true if any of it changed
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); bG.draw(PP, [vw / 2, vh / 2, 2 / vw, -2 / vh]); gl.disable(gl.BLEND);
   const u = PL.u; gl.bindFramebuffer(gl.FRAMEBUFFER, tL.f); gl.useProgram(PL.p); gl.uniform2f(u.uView, vw, vh); gl.uniform2f(u.uKM, mw / tM.w, mh / tM.h); gl.uniform2f(u.uSt, 1 / mw, 1 / mh); gl.uniform1f(u.uPx, mw / vw); runs(GD, 0, boxed(mw, mh)); gl.disable(gl.SCISSOR_TEST); return true;
 }
+/* ------------------------------------------------------------------ replay */
+/* While a massive one goes off, everything each picture was drawn from is kept: where every blob, spot and finger was, what was
+   heard and what was felt. A replay draws those again at a quarter of the speed, filling in between, and touches nothing in the game. */
+const SLOW = .25, LEAD = .2, REST = 1.15; // how slow, how much of the build-up is kept, how much comes after
+let tape = null, lastTape = null, topTape = null, fresh = 0, offerT = 0;
+const reel = { on: false, tape: null, S: null, t: 0, r: 0, i: -1, e: 0, k: -1, P: null, W: null, G: null, down: -1e9, back: null, then: null }, bRe = new Batch(1400);
+for (const [o, L, touch] of [[sfx, ['give', 'rip', 'part', 'pop', 'quake', 'spit', 'smack', 'splat', 'core', 'suck'], 0], [feel, ['give', 'pop'], 1]]) for (const n of L) { const f = o[n]; o[n] = (...a) => { if (tape && !reel.on) tape.ev.push([tape.seen, touch, n, a]); return f(...a); }; }
+function copyFilm(a, b, r) { // r: which part of a, in pixels
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, a.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, b.f); gl.blitFramebuffer(...(r || [0, 0, a.w, a.h]), 0, 0, b.w, b.h, gl.COLOR_BUFFER_BIT, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function startTape(b, h) {
+  const s = scale(), hx = vw / s * .6, hy = vh / s * .6, x0 = clamp(cam.x - hx, 0, W - 2), x1 = clamp(cam.x + hx, x0 + 2, W), y0 = clamp(cam.y - hy, 0, H - 2), y1 = clamp(cam.y + hy, y0 + 2, H), slot = topTape && topTape.slot === 0 ? 1 : 0;
+  lastTape = null; fresh = 0; offer(0); tape = { b, h, pw: 0, x: b.x + h.x, y: b.y + h.y, slot, box: [x0, y0, x1 - x0, y1 - y0], t: 0, seen: 0, at: null, len: 0, F: [], ev: [], adds: [] }; copyFilm(tFilm, FS3[slot], [x0, y0, x1, y1].map(v => Math.round(v * FS)));
+}
+function keepFrame(S) {
+  const L = tape, F = L.F, q = F[F.length - 1]; if (S.adds) L.adds.push([L.t, S.adds]); if (q && L.t - q.t < .012) return; const gk = bG.sum(3), cut = b => b.a.slice(0, b.n * 12);
+  F.push({ t: L.t, x: S.x, y: S.y, s: S.s, ax: S.ax, fc: S.fc, rp: S.rp, seen: S.seen, focal: S.focal, gleam: S.gleam, uf: UF.slice(), ud: UD.slice(), uw: UW.slice(), P: cut(bP), W: cut(bW), G: q && q.gk === gk ? q.G : cut(bG), gk, gush: gushNow }); L.seen = L.t;
+  if (L.at === null) while (F.length > 2 && F[1].t < L.t - LEAD) F.shift();
+}
+function watch(real) {
+  if (!tape && hand.on && hand.b && hand.b.huge) { const h = hand.b.heads.find(h => h.main); if (!h.ot && h.tn > .88) startTape(hand.b, h); }
+  else if (tape && tape.at === null) { if (!hand.on || hand.b !== tape.b || tape.h.ot || tape.h.tn < .8) tape = null; }
+  else if (tape && tape.t > tape.at + tape.len + REST) { const L = tape; tape = null; if (L.F.length > 8) { lastTape = L; fresh = 1; if (!topTape || L.pw >= topTape.pw) topTape = L; } }
+  if (fresh && !pts.size) { fresh = 0; offer(7); } else if (offerT > 0 && (offerT -= real) <= 0) offer(0);
+}
+function offer(t) { offerT = t; $('again').hidden = !(t > 0); }
+function endTapes() { if (reel.on) { reel.then = null; stopReel(); } tape = lastTape = topTape = null; fresh = 0; offer(0); }
+function playTape(L) {
+  if (!L || reel.on) return; sfx.start(); pts.clear(); release(); letGo(); pan.on = loop.on = pad.on = knife.on = false; dropCuts(); tape = null; const R = reel, t = L.F[0].t, [x, y, w, h] = L.box;
+  Object.assign(R, { on: true, tape: L, S: null, t, r: 0, i: -1, e: L.ev.findIndex(q => q[0] >= t), k: -1, down: -1e9, back: document.activeElement, then: null }); if (R.e < 0) R.e = L.ev.length;
+  FM = [-x / w, -y / h, 1 / w, 1 / h]; bind('tFilm', FS3[2].t); stale = true; sfx.slow(1); sfx.ooze(0, 0, 0); sfx.wipe(0); ov.style.visibility = 'hidden'; drawn = false; document.body.classList.add('reel'); $('reel').hidden = false; $('reelT').textContent = feel.mode === 'ios' && feel.on ? 'Slow motion. Slide a finger to feel it.' : 'Slow motion'; $('reelX').focus({ preventScroll: true });
+}
+function stopReel() {
+  const R = reel; if (!R.on) return; R.on = false; const own = R.tape === lastTape && $('end').hidden; R.tape = R.S = R.P = R.W = R.G = null; FM = [0, 0, 1 / W, 1 / H]; bind('tFilm', tFilm.t); GK.fill(0); stale = true; sfx.slow(0); sfx.gush(0, 0); document.body.classList.remove('reel'); $('reel').hidden = true;
+  offer(own ? 7 : 0); if (R.back && R.back.isConnected) R.back.focus({ preventScroll: true }); R.back = null; const f = R.then; R.then = null; if (f) f();
+}
+function pairUp(a, b, k) { // for each blob in the later picture, where it was in the earlier one. k: where its name is kept
+  const M = new Map(), at = new Int32Array(b.length / 12).fill(-1); for (let i = 0; i < a.length; i += 12) if (a[i + k]) M.set(a[i + k], i);
+  for (let i = 0; i < b.length; i += 12) { const j = M.get(b[i + k]); if (j !== undefined) { at[i / 12] = j; M.delete(b[i + k]); } } return { at, gone: [...M.values()] };
+}
+const EASY = [0, 1, 2, 3, 4, 6, 7, 9, 10];
+function between(q, a, b, m, k, u, from) { // from: new blobs come out of there
+  const o = q.a; let n = 0;
+  for (let i = 0; i < b.length && n < q.max; i += 12) {
+    const j = m.at[i / 12], p = n++ * 12; for (let c = 0; c < 12; c++) o[p + c] = b[i + c];
+    if (j >= 0) { if (Math.abs(a[j] - b[i]) + Math.abs(a[j + 1] - b[i + 1]) > 240) continue; for (const c of EASY) o[p + c] = lerp(a[j + c], b[i + c], u); if (Math.abs(a[j + 5] - b[i + 5]) < 1) o[p + 5] = lerp(a[j + 5], b[i + 5], u); if (k !== 11) o[p + 11] = lerp(a[j + 11], b[i + 11], u); }
+    else if (b[i + k]) { if (from && hyp(b[i] - from.x, b[i + 1] - from.y) < 130) { o[p] = lerp(from.x, b[i], u); o[p + 1] = lerp(from.y, b[i + 1], u); } o[p + 2] = b[i + 2] * lerp(.35, 1, u); o[p + 3] = b[i + 3] * lerp(.35, 1, u); }
+  }
+  for (const i of m.gone) { if (n >= q.max) break; const p = n++ * 12; for (let c = 0; c < 12; c++) o[p + c] = a[i + c]; o[p + 2] *= lerp(1, .5, u); o[p + 3] *= lerp(1, .5, u); } q.n = n;
+}
+function roll(real) {
+  const R = reel, L = R.tape, F = L.F; R.r += real; R.t += real * SLOW; if (R.t >= F[F.length - 1].t) return stopReel();
+  for (; R.e < L.ev.length && L.ev[R.e][0] <= R.t; R.e++) { const [, touch, n, a] = L.ev[R.e]; if (touch) feel[n](...a); else if (n === 'spit') feel.spit(a[0], () => sfx.spit(a[0])); else sfx[n](...a); }
+  let i = Math.max(0, R.i); while (F[i + 1].t <= R.t) i++; const a = F[i], b = F[i + 1], u = clamp((R.t - a.t) / (b.t - a.t)), mix = (p, q) => p.map((v, i) => lerp(v, q[i], u));
+  if (i !== R.i) { R.i = i; R.P = pairUp(a.P, b.P, 11); R.W = pairUp(a.W, b.W, 8); R.G = pairUp(a.G, b.G, 11); }
+  between(bP, a.P, b.P, R.P, 11, u, L); between(bW, a.W, b.W, R.W, 8, u, L); between(bG, a.G, b.G, R.G, 11, u);
+  for (let k = 0; k < 8; k += 4) { const same = a.uw[k] === b.uw[k] && a.uw[k + 1] === b.uw[k + 1]; for (let c = 0; c < 4; c++) { UW[k + c] = same ? lerp(a.uw[k + c], b.uw[k + c], u) : b.uw[k + c]; UF[k + c] = a.uf[3] && b.uf[3] ? lerp(a.uf[k + c], b.uf[k + c], u) : b.uf[k + c]; } } for (let c = 0; c < 4; c++) UD[c] = a.uf[3] && b.uf[3] ? lerp(a.ud[c], b.ud[c], u) : b.ud[c];
+  const seen = b.seen.map(o => { const p = a.seen.find(q => q.b === o.b); if (!p || p.heads.length !== o.heads.length) return o; return { x: o.x, y: o.y, reach: o.reach, b0: mix(p.b0, o.b0), b1: mix(p.b1, o.b1), b2: o.b2, heads: o.heads.map((h, i) => { const g = p.heads[i]; return [mix(g[0], h[0]), mix(g[1], h[1]), Math.abs(g[2][0] - h[2][0]) > 1 ? h[2] : mix(g[2], h[2]), [lerp(g[3][0], h[3][0], u), lerp(g[3][1], h[3][1], u), lerp(g[3][2], h[3][2], u), h[3][3]]]; }) }; });
+  // a slow push in on the opening, which stays where it was on the screen so that what hits the mirror still lines up
+  const s0 = lerp(a.s, b.s, u), s = s0 * (RM ? 1 : 1 + .3 * ss(0, 1.2, R.r)); R.S = { X: L.x - (L.x - lerp(a.x, b.x, u)) * s0 / s, Y: L.y - (L.y - lerp(a.y, b.y, u)) * s0 / s, s, ax: a.uf[3] && b.uf[3] ? mix(a.ax, b.ax) : b.ax, fc: b.fc, rp: b.rp, seen, focal: .35 * lerp(a.focal, b.focal, u), gleam: lerp(a.gleam, b.gleam, u), live: false };
+  sfx.gush(lerp(a.gush, b.gush, u), real); feel.frame();
+}
+function soak() { // what had soaked into the skin by now
+  const R = reel, L = R.tape, q = FS3[2], [x, y, w, h] = L.box; if (R.k < 0) { copyFilm(FS3[L.slot], q); R.k = 0; epoch++; } bRe.n = 0;
+  for (; R.k < L.adds.length && L.adds[R.k][0] <= R.t; R.k++) { const a = L.adds[R.k][1], n = Math.min(a.length / 12, bRe.max - bRe.n); if (n > 0) { bRe.a.set(a.subarray(0, n * 12), bRe.n * 12); bRe.n += n; } }
+  if (!bRe.n) return; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindFramebuffer(gl.FRAMEBUFFER, q.f); gl.viewport(0, 0, q.w, q.h); bRe.draw(PF, [x + w / 2, y + h / 2, 2 / w, 2 / h]); gl.disable(gl.BLEND); epoch++;
+}
 /* To the screen: scaled up if need be, thrown out of focus behind a fresh hit, and the mirror over it. */
 let mirrorW = 0, hadGlass = false;
-function present(fresh) {
-  const some = glass.length + shots.length > 0, shine = RM || gleam < .02 ? 0 : gleam, mw = Math.min(cv.width, Math.round(vw * quality)), mh = Math.min(cv.height, Math.round(vh * quality)); if (mw !== mirrorW) { mirrorW = mw; GK.fill(0); }
+function present(fresh, { live, focal, gleam }) {
+  if (live) buildGlass(); const some = live ? glass.length + shots.length > 0 : bG.n > 0, shine = RM || gleam < .02 ? 0 : gleam, mw = Math.min(cv.width, Math.round(vw * quality)), mh = Math.min(cv.height, Math.round(vh * quality)); if (mw !== mirrorW) { mirrorW = mw; GK.fill(0); }
   if (some) { if (drawMirror(mw, mh)) fresh = true; } else if (hadGlass) { GK.fill(0); GM.fill(0); fresh = true; } hadGlass = some;
   if (!fresh && !shine && !wasGleam && focal === wasFocal) return; wasGleam = shine; wasFocal = focal; // nothing has changed, so what is on the screen can stay
   if (focal > 0) { const u = PH.u; gl.bindFramebuffer(gl.FRAMEBUFFER, tB.f); gl.viewport(0, 0, tB.w, tB.h); gl.useProgram(PH.p); gl.uniform2f(u.uOne, 1 / tB.w, 1 / tB.h); gl.uniform2f(u.uKS, rw / tS.w, rh / tS.h); gl.uniform2f(u.uE, 1 / tS.w, 1 / tS.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
@@ -1209,7 +1303,7 @@ function pinch(start) {
 }
 const hit = feel.hit;
 hit.addEventListener('pointerdown', e => {
-  sfx.start(); if (!IOS) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { } } pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); lastPt = pts.get(e.pointerId); const p = toWorld(e.clientX, e.clientY), touch = e.pointerType === 'touch';
+  sfx.start(); if (reel.on) { reel.down = performance.now(); return; } if (!IOS) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { } } pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); lastPt = pts.get(e.pointerId); const p = toWorld(e.clientX, e.clientY), touch = e.pointerType === 'touch';
   if (pts.size === 2) {
     const m = mid(), c = toWorld(m.x, m.y);
     if (tool === 'fingers') { const b = hand.on ? hand.b : nearSpot(c, 1.6); if (b && hyp(b.x - c.x, b.y - c.y) < Math.max(30, b.R * 2)) { if (!hand.on) press(b, 'pinch'); hand.mode = 'pinch'; hand.push = 0; pinch(true); pan.on = false; return; } }
@@ -1245,6 +1339,7 @@ hit.addEventListener('pointermove', e => {
   if (pad.on) wipe(p.x, p.y - pad.lift);
 });
 function up(e) {
+  if (reel.on && e.type === 'pointerup' && performance.now() - reel.down < 240) return stopReel(); // a tap ends it, a finger left resting feels it
   if (!pts.delete(e.pointerId)) return; sfx.start();
   if (pts.size === 1 && (pan.on || hand.mode === 'pinch' && hand.on)) { release(); if (pan.on) { const q = [...pts.values()][0]; pan.x = q.x; pan.y = q.y; } return; }
   if (pts.size) return; release(); pan.on = false; if (performance.now() - pan.t > 90) cam.vx = cam.vy = 0; loop.on = false; pad.on = false; liftKnife(); letGo(); lastPt = null;
@@ -1252,9 +1347,9 @@ function up(e) {
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hit.addEventListener(n, up);
 for (const n of IOS ? ['gesturestart'] : ['touchstart', 'touchmove', 'gesturestart']) hit.addEventListener(n, e => e.preventDefault(), { passive: false });
 hit.addEventListener('contextmenu', e => e.preventDefault());
-hit.addEventListener('wheel', e => { e.preventDefault(); if (hand.on) return; cam.tz = 1; cam.tx += (e.shiftKey ? e.deltaY : e.deltaX) / scale(); cam.ty += (e.shiftKey ? 0 : e.deltaY) / scale(); clampCam(); }, { passive: false });
+hit.addEventListener('wheel', e => { e.preventDefault(); if (hand.on || reel.on) return; cam.tz = 1; cam.tx += (e.shiftKey ? e.deltaY : e.deltaX) / scale(); cam.ty += (e.shiftKey ? 0 : e.deltaY) / scale(); clampCam(); }, { passive: false });
 addEventListener('blur', () => { pts.clear(); release(); letGo(); pan.on = loop.on = pad.on = knife.on = false; dropCuts(); });
-addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || !$('how').hidden || !$('end').hidden) { if (e.key === 'Escape' && !$('how').hidden) toggleHow(false); return; } const k = { 1: 'fingers', 2: 'knife', 3: 'tweeze', 4: 'loop', 5: 'pad' }[e.key]; if (k) setTool(k, true); if (e.key === 'r' && !e.repeat) reset(); const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { cam.tz = 1; cam.tx += d[0] * 90; cam.ty += d[1] * 90; clampCam(); } });
+addEventListener('keydown', e => { if (reel.on) { if (e.key === 'Escape') stopReel(); return; } if (e.metaKey || e.ctrlKey || !$('how').hidden || !$('end').hidden) { if (e.key === 'Escape' && !$('how').hidden) toggleHow(false); return; } const k = { 1: 'fingers', 2: 'knife', 3: 'tweeze', 4: 'loop', 5: 'pad' }[e.key]; if (k) setTool(k, true); if (e.key === 'r' && !e.repeat) reset(); const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { cam.tz = 1; cam.tx += d[0] * 90; cam.ty += d[1] * 90; clampCam(); } });
 
 /* ------------------------------------------------------------------ interface */
 const say = m => { if (!m) return; const c = $('coach'); c.textContent = m; c.classList.remove('off'); sayT = 1.9 + m.length * .035; };
@@ -1288,9 +1383,10 @@ function jump(k) {
   if (!t) return say(k === 'clean' ? 'Nothing to wipe.' : 'All done here.'); if (tool !== tl) setTool(tl); if (t.tough && !stat.toldC) { stat.toldC = 1; say(t.type === 'pearl' ? 'Little cysts with a hard bead inside. Nick each one and it pops out.' : 'A sealed cyst. Draw the knife across it.'); } cam.vx = cam.vy = 0; cam.tz = t.huge ? fitZ(t) : 1; cam.tx = t.x; cam.ty = t.y; clampCam();
 }
 function finish() {
+  if (reel.on) { reel.then = finish; return; }
   const q = stat.qt ? Math.round(100 * stat.q / stat.qt) : 0, mm = Math.round(stat.long * MM * 10) / 10, rec = mm > best.strand, far = Math.round(stat.jet * MM), recJ = far > (best.jet || 0); best.jet = Math.max(best.jet || 0, far); best.strand = Math.max(best.strand, mm); best.patch = Math.max(best.patch, patch); store.set('best', best); store.set('patch', patch + 1);
   const R = [['Longest strand', `${mm} mm${rec ? ' (new best)' : ''}`], ['Best ever', `${best.strand} mm`], ['Furthest squirt', `${far} mm${recJ ? ' (new best)' : ''}`], ...(stat.gush > .5 ? [['Longest gush', `${stat.gush.toFixed(1)} s`]] : []), ...(stat.chain > 1 ? [['Longest chain', `${stat.chain} pops`]] : []), ...(stat.mirror ? [['Mirror hits', `${stat.mirror}`]] : []), ['Technique', `${q}%`], ['Pads used', `${stat.pads}`]]; R.unshift(['Popped', `${stat.spots}`], ['Cores out whole', `${stat.cores} of ${B.filter(b => b.big).length}`]);
-  $('stats').replaceChildren(...R.flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; })); $('endT').textContent = `${place} is clear`; $('end').hidden = false; $('next').focus({ preventScroll: true }); sfx.done();
+  $('stats').replaceChildren(...R.flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; })); $('endT').textContent = `${place} is clear`; $('bestGo').hidden = !topTape; offer(0); $('end').hidden = false; $('next').focus({ preventScroll: true }); sfx.done();
 }
 function toggleHow(v) { $('how').hidden = !v; if (v) $('howX').focus({ preventScroll: true }); }
 $('help').addEventListener('click', () => toggleHow(true)); $('howX').addEventListener('click', () => { sfx.start(); toggleHow(false); });
@@ -1299,7 +1395,7 @@ $('next').addEventListener('click', () => newPatch(patch + 1)); $('skip').addEve
 function reset() { // a fresh random set, same level
   if (!$('end').hidden) return; sfx.start(); newPatch(patch, true); sfx.tick(1.25); if (!RM) { cv.animate([{ opacity: 0 }, { opacity: 1 }], 260); $('resetI').animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-360deg)' }], { duration: 420, easing: 'ease-out' }); } const n = B.reduce((a, b) => (a[b.grp]++, a), { spots: 0, big: 0, cysts: 0 }); say(`Fresh set: ${n.spots} pimples, ${n.big} big ones, ${n.cysts} cysts.`);
 }
-$('reset').addEventListener('click', reset);
+$('reset').addEventListener('click', reset); $('again').addEventListener('click', () => playTape(lastTape)); $('bestGo').addEventListener('click', () => playTape(topTape)); $('reelX').addEventListener('click', stopReel);
 const showSnd = () => { $('snd').setAttribute('aria-pressed', sfx.on); $('sndOn').toggleAttribute('hidden', !sfx.on); $('sndOff').toggleAttribute('hidden', sfx.on); }; $('snd').addEventListener('click', () => { sfx.toggle(); showSnd(); }); showSnd();
 const showG = () => { $('guides').setAttribute('aria-pressed', guides); $('guides').textContent = guides ? 'Guides on' : 'Guides off'; }; $('guides').addEventListener('click', () => { guides = !guides; store.set('guides', guides); showG(); }); showG();
 $('feelRow').hidden = feel.mode === 'none' || !navigator.maxTouchPoints; $('feelOn').checked = feel.on; if (!IOS) $('feelOn').removeAttribute('switch'); $('feelOn').addEventListener('change', e => { feel.set(e.target.checked); if (e.target.checked && !IOS) feel.freed(.5); });
@@ -1314,5 +1410,5 @@ function tick(t) {
 const hot = self.claude && self.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ patch }));
 if (hot && hot.ready) hot.ready(begin); else begin(hot && hot.data);
 self.pressIt = dev ? b => press(b, 'hold') : undefined;
-if (dev) self.game = { sfx, grip, headFor, fitZ, get full() { return draw.full || 0; }, get tiles() { return draw.tiles; }, get dirty() { return draw.dirty; }, VF, set part(v) { draw.part = v; }, get quality() { return quality; }, set quality(q) { quality = q; }, set stale(v) { stale = v; }, gear, pace, spurt, breach, finish, get glass() { return glass; }, get shots() { return shots; }, get links() { return links; }, shootMirror, frame, draw, step, twz, seize, letGo, reset, knife, chain, wave, cutTo, endCut, get tool() { return tool; }, get gushNow() { return gushNow; }, get B() { return B; }, get waves() { return waves; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
+if (dev) self.game = { sfx, grip, headFor, fitZ, get full() { return draw.full || 0; }, get tiles() { return draw.tiles; }, get dirty() { return draw.dirty; }, VF, set part(v) { draw.part = v; }, get quality() { return quality; }, set quality(q) { quality = q; }, set stale(v) { stale = v; }, gear, pace, spurt, breach, finish, get glass() { return glass; }, get shots() { return shots; }, get links() { return links; }, shootMirror, frame, draw, step, twz, seize, letGo, reset, knife, chain, wave, cutTo, endCut, get tool() { return tool; }, get gushNow() { return gushNow; }, reel, get tape() { return tape; }, get lastTape() { return lastTape; }, get topTape() { return topTape; }, get held() { return held; }, playTape, stopReel, get B() { return B; }, get waves() { return waves; }, get body() { return body; }, get strands() { return strands; }, get drops() { return drops; }, get mess() { return mess; }, get stat() { return stat; }, get T() { return T; }, hand, loop, pad, cam, say, newPatch, setTool, jump, spot, goals, scale, setTone: i => { tone = TONES[i]; }, reseed: s => { seed = s; }, toScreen: (x, y) => ({ x: (x - cam.x) * scale() + vw / 2, y: (y - cam.y) * scale() + vh / 2 }), best };
 }
