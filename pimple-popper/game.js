@@ -15,27 +15,36 @@ const pick = a => a[Math.floor(rnd() * a.length)];
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('pore-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('pore-' + k, JSON.stringify(v)); } catch { } } };
 
 /* ------------------------------------------------------------------ sound and touch */
+/* Every sound is a real recording, cut and layered into takes by make_sounds.py. They arrive in sounds.js as one strip. */
 const sfx = (() => {
-  let ac, main, out, seats, nearS, flow, wiper, where = 0, close = 0, noise, ooze, oozeF, oozeG, wipeG, wipeF, gushF, gushG, rumF, rumG, wob = 0, on = store.get('sound', true), nextGrain = 0, nextBub = 0, nextSq = 0;
+  let ac, main, out, seats, nearS, flow, wiper, where = 0, close = 0, bank, base = 0, loops, count = 0, wob = 0, on = store.get('sound', true), nextGrain = 0, nextGroan = 0, nextSq = 0, deep = 0;
+  const vr = (a, b) => a + (b - a) * Math.random(), last = {};
+  // unpacked before the first touch, so the first squeeze already sounds
+  const unpack = () => {
+    const C = self.OfflineAudioContext || self.webkitOfflineAudioContext; if (!C || !self.SOUNDS || bank) return; const s = atob(SOUNDS.mp3), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); SOUNDS.mp3 = '';
+    const got = b => { const d = b.getChannelData(0), n = b.sampleRate * .18 | 0; let m = 0, k = 0; for (let i = 0; i < n; i++) { const v = Math.abs(d[i]); if (v > m) { m = v; k = i; } } base = k / b.sampleRate; bank = b; rig(); }; // each decoder puts the strip a little early or late: the click at its head says where it is
+    try { const p = new C(1, 1, 44100).decodeAudioData(u.buffer, got, () => { }); if (p && p.catch) p.catch(() => { }); } catch { }
+  };
+  if (self.SOUNDS) unpack(); else self.onSounds = unpack;
   function start() {
     if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
     const C = self.AudioContext || self.webkitAudioContext; if (!C) return;
     ac = new C(); ac.resume().catch(() => { });
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
     main = ac.createGain(); main.gain.value = on ? .73 : 0; main.connect(comp); out = ac.createGain(); out.connect(main);
-    const lim = ac.createWaveShaper(), crv = new Float32Array(2049); for (let i = 0; i < 2049; i++) { const x = i / 1024 - 1, a = Math.abs(x) * 1.5; crv[i] = Math.sign(x) * (a < .7 ? a : .7 + .28 * Math.tanh((a - .7) / .28)); } // nothing clips, however big the bang
+    const lim = ac.createWaveShaper(), crv = new Float32Array(2049); for (let i = 0; i < 2049; i++) { const x = i / 1024 - 1, a = Math.abs(x) * 1.5; crv[i] = Math.sign(x) * (a < .7 ? a : .7 + .28 * Math.tanh((a - .7) / .28)); } // nothing clips, however big the blast
     lim.curve = crv; const pre = ac.createGain(); pre.gain.value = 1 / 1.5; comp.connect(pre); pre.connect(lim); lim.connect(ac.destination);
-    const n = ac.sampleRate * 2; noise = ac.createBuffer(1, n, ac.sampleRate);
-    const d = noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-    // a tiny close room, so everything sits near your ear
-    const ir = ac.createBuffer(2, ac.sampleRate * .16, ac.sampleRate);
-    for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / b.length, 5); }
-    const cv = ac.createConvolver(), cg = ac.createGain(); cv.buffer = ir; cg.gain.value = .22; out.connect(cv); cv.connect(cg); cg.connect(main);
+    // a small tiled bathroom: the mirror answers first, then the walls, then a short soft tail
+    const sr = ac.sampleRate, ir = ac.createBuffer(2, sr * .26 | 0, sr), hits = [[.0021, .62], [.0047, .40], [.0083, .46], [.0119, .30], [.0171, .27], [.0236, .20], [.0322, .15]];
+    for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); let y = 0; for (let i = 0; i < b.length; i++) { const t = i / sr; y += ((Math.random() * 2 - 1) * Math.exp(-t / .045) * Math.min(1, t / .012) * .30 - y) * (.62 - 1.4 * t); b[i] = y; } hits.forEach(([t, g], k) => { const i = Math.round((t * (1 + (c ? .11 : 0) * (k & 1 ? 1 : -1))) * sr); for (let j = 0; j < 5; j++) b[i + j] += g * [.3, .8, .6, .25, .1][j] * (k & 1 && c ? -1 : 1); }); }
+    const cv = ac.createConvolver(), cg = ac.createGain(); cv.buffer = ir; cg.gain.value = .26; out.connect(cv); cv.connect(cg); cg.connect(main);
     const warm = ac.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 240; warm.gain.value = 3; warm.connect(main); // right by your ear there is no room round it, and more body
-    seats = Array.from({ length: 9 }, (_, i) => ears(i / 4 - 1, out)); nearS = Array.from({ length: 5 }, (_, i) => ears(i / 2 - 1, warm)); flow = ears(0, out); wiper = ears(0, out);
-    const loop = (type, f, q, to) => { const s = ac.createBufferSource(); s.buffer = noise; s.loop = true; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ac.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(to.i); s.start(); return [fl, g]; };
-    [oozeF, oozeG] = loop('bandpass', 420, 5, flow); [ooze] = [1];
-    [wipeF, wipeG] = loop('bandpass', 1500, .7, wiper); [gushF, gushG] = loop('bandpass', 1100, .55, flow); [rumF, rumG] = loop('lowpass', 150, .8, flow);
+    seats = Array.from({ length: 9 }, (_, i) => ears(i / 4 - 1, out)); nearS = Array.from({ length: 5 }, (_, i) => ears(i / 2 - 1, warm)); flow = ears(0, out); wiper = ears(0, out); rig();
+  }
+  function rig() { // the endless ones run all the time, unheard until something flows
+    if (!ac || !bank || loops) return; const L = SOUNDS.loop;
+    const loop = (n, to, f) => { const [at, len] = L[n], s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = bank; s.loop = true; s.loopStart = base + at; s.loopEnd = base + at + len; fl.type = 'lowpass'; fl.frequency.value = f; g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(to.i); s.start(0, base + at + Math.random() * len * .9); return { s: s.playbackRate, f: fl.frequency, g: g.gain }; };
+    loops = { thick: loop('thick', flow, 3000), runny: loop('runny', flow, 4000), gush: loop('gush', flow, 5000), deep: loop('runny', flow, 500), wipe: loop('wipe', wiper, 4000) };
   }
   /* Where a sound sits. From one side it reaches the far ear a touch later, softer and duller, as it does round a head. -1 is hard left, 1 hard right. */
   function ears(at, to) {
@@ -44,89 +53,63 @@ const sfx = (() => {
     m.connect(to); return { i, m, was: at, ease(p) { if (Math.abs(p - this.was) < .01) return; this.was = p; const t = ac.currentTime; V.forEach((L, k) => hear(k, p).forEach((v, n) => L[n].setTargetAtTime(v, t, .04))); }, sweep(p, t, len) { V.forEach((L, k) => hear(k, p).forEach((v, n) => { L[n].setValueAtTime(L[n].value, t); L[n].linearRampToValueAtTime(v, t + len); })); } };
   }
   const seat = () => close ? nearS[Math.round((where + 1) * 2)].i : seats[Math.round((where + 1) * 4)].i, about = (d, f) => { const w = where; where = clamp(w + d * (Math.random() * 2 - 1), -1, 1); f(); where = w; }; // about: somewhere near there
-  let deep = 0; const late = t => deep ? ac.currentTime + (t - ac.currentTime) * 2.6 : t; // in slow motion everything drops up to an octave and takes longer. What is low already drops less, or a phone's speaker would lose it
-  const sink = f => f * lerp(.92, .5, clamp((f - 80) / 420))
-  function burst(t, f0, f1, q, len, g, type = 'bandpass') {
-    if (deep) { t = late(t); f0 = sink(f0); f1 = sink(f1); len *= 2.2; }
-    const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = type; f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
-    const a = ac.createGain(); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .0015); a.gain.exponentialRampToValueAtTime(.0004, t + len);
-    s.connect(f); f.connect(a); a.connect(seat()); s.start(t, Math.random() * 1.6); s.stop(t + len + .02);
+  const ok = () => ac && on && bank && ac.state === 'running';
+  // One take, never the same twice running. g: how loud, r: how fast, dt: how much later, f: dulled above this many Hz.
+  // In slow motion everything plays at half speed. What is deep (low) slows less, or a phone's speaker would lose it.
+  function play(n, g, r = 1, dt = 0, f = 0, low = 0, to) {
+    const V = SOUNDS.one[n]; if (g < .004 || count > 44 && g < .2) return; let i = Math.random() * (V.length - (last[n] === undefined || V.length < 2 ? 0 : 1)) | 0; if (V.length > 1 && i >= last[n]) i++; last[n] = i;
+    const [at, len] = V[i], t = ac.currentTime + dt * (deep ? 2 : 1), s = ac.createBufferSource(), a = ac.createGain(); s.buffer = bank; s.playbackRate.value = r * (n === 'glass' ? 1 : vr(.94, 1.06)) * (deep ? low ? .74 : .5 : 1); a.gain.value = g * vr(.88, 1.1);
+    if (f && f < 15000) { const q = ac.createBiquadFilter(); q.type = 'lowpass'; q.Q.value = .5; q.frequency.value = f; s.connect(q); q.connect(a); } else s.connect(a); a.connect(to || seat()); count++; s.onended = () => { count--; a.disconnect(); }; s.start(t, base + at, len); return s;
   }
-  function tone(t, f0, f1, len, g, type = 'sine') {
-    if (deep) { t = late(t); f0 = sink(f0); f1 = sink(f1); len *= 2.2; }
-    const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
-    const a = ac.createGain(); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .002); a.gain.exponentialRampToValueAtTime(.0004, t + len);
-    o.connect(a); a.connect(seat()); o.start(t); o.stop(t + len + .02);
-  }
-  const ok = () => ac && on && ac.state === 'running';
   const api = {
-    start, get on() { return on; }, get where() { return where; }, get close() { return close; }, at(x, c = 0) { where = clamp(x || 0, -1, 1); close = c; return api; }, slow(v) { deep = v; },
-    give(k) { if (!ok()) return; const t = ac.currentTime; burst(t, 7600, 3600, .7, .006, .34 + .3 * k, 'highpass'); burst(t, 2100, 1300, 2.6, .014, .30 + .3 * k); tone(t, 610, 240, .022, .20 + .16 * k); }, // the crack as it gives, with nothing after it
-    toggle() { on = !on; store.set('sound', on); start(); if (main) main.gain.setTargetAtTime(on ? .73 : 0, ac.currentTime, .02); if (on && ac) tone(ac.currentTime + .03, 520, 420, .09, .12); return on; },
-    // stick-slip creak: grains come faster and higher as the skin tightens
-    creak(p, tn, big = 0) {
+    start, get on() { return on; }, get ready() { return !!bank; }, get where() { return where; }, get close() { return close; }, at(x, c = 0) { where = clamp(x || 0, -1, 1); close = c; return api; }, slow(v) { deep = v; },
+    toggle() { on = !on; store.set('sound', on); start(); if (main) main.gain.setTargetAtTime(on ? .73 : 0, ac.currentTime, .02); if (ok()) play('click', .24, 1, .03); return on; },
+    give(k) { if (ok()) play('give', .62 + .42 * k); }, // the crack as it gives, with nothing after it
+    creak(p, tn, big = 0) { // skin dragging and catching under a fingertip. It catches faster and tighter as it stretches
       if (!ok() || p < .22) return; const t = ac.currentTime; if (t < nextGrain) return;
-      const k = clamp(p * .45 + tn * .75, 0, 1.2); nextGrain = t + lerp(.13, .018, clamp(k)) * (.6 + Math.random() * .9);
-      const f = lerp(260, 980, clamp(k)) * (.85 + Math.random() * .35); burst(t, f, f * .8, 9 + 10 * k, .022 + Math.random() * .02, .5 + 1.7 * k);
-      if (big > .3 && tn > .35 && Math.random() < .5) tone(t, rr(70, 92) * (1 + .4 * tn), rr(46, 58), rr(.05, .09), .20 * big * tn, 'triangle'); // the groan of a big one
+      const k = clamp(p * .45 + tn * .75, 0, 1.2); nextGrain = t + lerp(.17, .036, clamp(k)) * vr(.6, 1.5); play('creak', .035 + .24 * k * k, lerp(.78, 1.42, clamp(k)), 0, lerp(2600, 9000, clamp(k)));
+      if (big > .3 && tn > .35 && t > nextGroan) { nextGroan = t + vr(.16, .42); play('groan', .42 * big * tn, .85 + .4 * tn, 0, 0, 1); } // the groan of a big one
     },
-    thud(k) { if (!ok()) return; const t = ac.currentTime; tone(t, 128, 56, .075, .10 + .18 * k); burst(t, 300, 120, .9, .05, .10 + .14 * k, 'lowpass'); }, // fingers bearing down
-    spit(s) { // a jam giving way: a hard edge, wet air, a knock
-      if (!ok()) return; const t = ac.currentTime + .001, p = rr(.85, 1.2); burst(t, 6800, 3400, .7, .007, .30 + .45 * s, 'highpass'); burst(t, 2900 * p, 720, 1.3, .034 + .034 * s, .40 + .62 * s); tone(t, 300 * p, 84, .036 + .02 * s, .22 + .34 * s); burst(t + .012, 5200, 2100, .8, .045 + .05 * s, .08 + .16 * s);
-    },
-    pop(s, big = 0, up = 1) { // up: pitch, climbing along a chain. big: a boom underneath, and the hiss of pressure letting go
-      if (!ok()) return; const t = ac.currentTime + .001;
-      burst(t, 6400 - 1600 * s, 2800, .8, .009, .30 + .70 * s, 'highpass'); tone(t, 380 - 150 * s, 66 - 22 * s, .05 + .07 * s, .42 + .42 * s); // more pressure, deeper note
-      if (s > .45) tone(t + .006, 126, 38, .12 + .08 * s, .62 * s);
-      burst(t + .002, 1700 - 650 * s, 330 - 90 * s, 3, .055 + .045 * s, .60 + .85 * s); burst(t + .02, 1000, 380, 1.4, .09 + .07 * s, .20 + .20 * s);
-      if (up > 1) tone(t, 290 * up, 560 * up, .055, .26);
-      if (big > 0) { tone(t + .012, 84, 28, .20 + .14 * big, .50 * big); burst(t + .008, 5600, 1300, .7, .13 + .13 * big, .42 * big); burst(t + .05, 700, 190, 1.6, .12 + .10 * big, .32 * big); }
-      for (let i = 0; i < 3 + s * 4; i++) { const u = t + .03 + Math.random() * .12; about(.6, () => tone(u, rr(380, 760), rr(900, 1500), .02, .05)); }
+    thud(k) { if (ok()) play('press', .15 + .25 * k, lerp(1.2, .84, k), 0, 0, 1); }, // fingers bearing down
+    spit(s) { if (!ok()) return; play('spit', .32 + .70 * s, lerp(1.32, .86, s), 0, lerp(5200, 15000, s)); if (s > .5) play('splatM', .34 * s, .8, .006); }, // a jam giving way
+    pop(s, big = 0, up = 1) { // up: higher and higher along a chain. big: the weight of a big one going
+      if (!ok()) return; const w = clamp((s - .34) / .36), u = lerp(1, 1.5, clamp((up - 1) / 1.4));
+      play('popS', (.62 + .62 * s) * (1 - .55 * w), lerp(1.18, .84, s) * u); if (w) play('popM', (.55 + .75 * s) * w, lerp(1.16, .88, s) * u); if (big > 0) { play('popL', .62 + .75 * big, lerp(1.12, .84, big), .001, 0, 1); play('boom', .55 * big, lerp(1.35, 1.1, big), .001, 420, 1); }
     },
     quake(k) { // the boom under an eruption, then it rains back down
-      if (!ok()) return; const t = ac.currentTime + .004; tone(t, 165, 40, .34 + .2 * k, .30 + .22 * k); tone(t + .05, 92, 30, .5, .22 + .18 * k); burst(t + .03, 900, 160, .8, .42 + .2 * k, .20 + .16 * k, 'lowpass'); for (let i = 0; i < 8 + 14 * k; i++) about(1.3, () => burst(t + .16 + Math.random() * .62, rr(500, 1300), 240, 2.4, rr(.03, .06), rr(.05, .17)));
+      if (!ok()) return; play('boom', .85 + .55 * k, lerp(1.12, .86, k), .003, 0, 1); for (let i = 0; i < 5 + 9 * k; i++) about(1.3, () => play(Math.random() < .4 ? 'splatM' : 'splatS', vr(.05, .22), vr(.7, 1.3), .16 + Math.random() * .62));
     },
-    rip(s) { if (!ok()) return; let t = ac.currentTime; for (let i = 0; i < 4 + 7 * s; i++) { const f = rr(1700, 3800) * (1 - .35 * i / 11); burst(t, f, f * .55, 2.2, rr(.006, .016), (.16 + .26 * s) * rr(.5, 1)); t += rr(.007, .022); } }, // wet skin parting
+    rip(s) { if (ok()) play('rip', .30 + .62 * s, lerp(1.28, .88, s)); }, // wet skin parting
     fly(d, k) { // spray going past, from the opening out to one side
-      if (!ok()) return; const t = ac.currentTime + .004, L = rr(.15, .22) * (deep ? 2.2 : 1), e = ears(where, out), s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), hi = rr(2600, 3600) * (deep ? .55 : 1); s.buffer = noise; f.type = 'bandpass'; f.Q.value = .9;
-      f.frequency.setValueAtTime(hi, t); f.frequency.exponentialRampToValueAtTime(hi * .32, t + L); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16 + .30 * clamp(k), t + L * .3); g.gain.exponentialRampToValueAtTime(.0004, t + L); e.sweep(clamp(where + d, -1, 1), t, L * .8);
-      s.connect(f); f.connect(g); g.connect(e.i); s.onended = () => e.m.disconnect(); s.start(t, Math.random() * 1.6); s.stop(t + L + .02);
+      if (!ok()) return; const t = ac.currentTime + .004, L = vr(.15, .22) * (deep ? 2 : 1), e = ears(where, out), [at, len] = SOUNDS.one.mist[Math.random() * SOUNDS.one.mist.length | 0], s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), hi = vr(7000, 10000) * (deep ? .55 : 1); s.buffer = bank; s.playbackRate.value = vr(.85, 1.2) * (deep ? .5 : 1); f.type = 'lowpass'; f.Q.value = .6;
+      f.frequency.setValueAtTime(hi, t); f.frequency.exponentialRampToValueAtTime(hi * .16, t + L); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.45 + .95 * clamp(k), t + L * .3); g.gain.exponentialRampToValueAtTime(.0004, t + L); e.sweep(clamp(where + d, -1, 1), t, L * .8);
+      s.connect(f); f.connect(g); g.connect(e.i); s.onended = () => e.m.disconnect(); s.start(t, base + at + Math.random() * (len - .4), .36); s.stop(t + L + .02);
     },
-    slosh(v) { if (!ok()) return; const t = ac.currentTime, a = rr(150, 210); tone(t, a, a * 1.9, .07, .05 + .12 * v); burst(t, 330, 620, 4, .10, .16 + .34 * v); tone(t + .05, a * 1.5, a * 2.6, .05, .03 + .07 * v); }, // what is under the skin sliding over
-    suck(s) { if (!ok()) return; const t = ac.currentTime; burst(t, 260, 760, 3.5, .10, .30 + .45 * s); tone(t + .05, 210, 95, .07, .16 + .16 * s); burst(t + .08, 1300, 500, 3, .03, .22 * s); }, // drawn back in
-    snapThread() { if (!ok()) return; const t = ac.currentTime; burst(t, 2600, 1100, 5, .018, .35); tone(t, 900, 1500, .02, .05); },
-    core(s) { // a breath in, then the thup of something wide leaving something tight
-      if (!ok()) return; const t = ac.currentTime + .002, u = t + .055; burst(t, 240, 1500, 2.6, .062, .45 + .3 * s); tone(u, 250 - 60 * s, 40, .16 + .14 * s, .58 + .30 * s); burst(u, 900 - 250 * s, 150, 3.4, .12 + .06 * s, .8 + .45 * s); tone(u + .02, 96, 34, .30, .50 * s); burst(u + .05, 2400, 700, 1.3, .09, .20);
-      for (let i = 0; i < 7; i++) tone(u + .10 + i * .045 + Math.random() * .02, 340 + i * 45, 760 + i * 70, .022, .05);
+    slosh(v) { if (ok()) play('slosh', .10 + .30 * v, vr(.84, 1.14), 0, 0, 1); }, // what is under the skin sliding over
+    suck(s) { if (ok()) play('suck', .24 + .42 * s, lerp(1.18, .84, s)); }, // drawn back in
+    snapThread() { if (ok()) play('snap', .30, vr(.85, 1.2)); },
+    core(s) { if (ok()) play('core', .80 + .70 * s, lerp(1.08, .92, clamp(s)), 0, 0, 1); }, // a breath in, then the thup of something wide leaving something tight
+    smack() { if (!ok()) return; play('smack', 1.1, vr(.88, 1.08)); for (let i = 0; i < 5; i++) about(.5, () => play('splatS', vr(.08, .22), vr(.8, 1.3), .03 + Math.random() * .14)); }, // wet slap on glass
+    squeak(v) { if (!ok()) return; const t = ac.currentTime; if (t < nextSq) return; nextSq = t + vr(.08, .19); play('squeak', clamp(v / 40) * .17, vr(.9, 1.2)); },
+    slurp() { if (ok()) play('slurp', .66, 1, 0, 0, 1); },
+    splat(r) { if (!ok()) return; const k = clamp(r / 11); if (r < 3.4) play('splatS', .03 + .16 * k, vr(.85, 1.35), Math.random() * .008, 7000); else play('splatM', .04 + .30 * k * k, lerp(1.5, .78, k), Math.random() * .008, lerp(4200, 8000, k)); },
+    ooze(f, wet, dt) { // thick matter crackles and sticks, runny matter gurgles
+      if (!loops) return; const t = ac.currentTime, k = clamp(f), g = on ? .40 * k * (.72 + .28 * Math.sin((wob += dt) * 9 + 3 * Math.sin(wob * 3.7))) : 0, { thick, runny } = loops;
+      thick.g.setTargetAtTime(g * lerp(1.5, .55, wet), t, .03); runny.g.setTargetAtTime(g * lerp(.45, 1.35, wet), t, .03); thick.s.setTargetAtTime(lerp(.72, 1.22, k), t, .06); runny.s.setTargetAtTime(lerp(.78, 1.25, k), t, .06); thick.f.setTargetAtTime(lerp(1700, 6500, k), t, .05); runny.f.setTargetAtTime(lerp(1500, 6000, k), t, .05);
     },
-    smack() { // wet slap on glass, and the pane rings
-      if (!ok()) return; const t = ac.currentTime; burst(t, 6500, 3200, .7, .010, .7, 'highpass'); burst(t, 2400, 620, 1.1, .050, 1.1); tone(t, 230, 110, .06, .5); tone(t, 2230, 2210, .16, .055); tone(t, 3590, 3570, .10, .03); for (let i = 0; i < 6; i++) about(.5, () => burst(t + .02 + Math.random() * .12, rr(900, 2000), 500, 3, .02, .16));
-    },
-    squeak(v) { if (!ok()) return; const t = ac.currentTime; if (t < nextSq) return; nextSq = t + rr(.07, .16); const f = rr(1150, 1750); tone(t, f, f * rr(1.08, 1.35), rr(.04, .08), clamp(v / 40) * .05); },
-    slurp() { if (!ok()) return; const t = ac.currentTime; burst(t, 420, 1700, 4, .11, .5); tone(t + .10, 620, 180, .06, .22); burst(t + .10, 1500, 420, 2.5, .05, .4); },
-    splat(r) { if (!ok()) return; const t = ac.currentTime + Math.random() * .01; burst(t, rr(500, 900) - r * 20, 210, 2.4, .05, clamp(r / 26, .03, .3)); },
-    ooze(f, wet, dt) {
-      if (!ac) return; const t = ac.currentTime; wob += dt;
-      oozeG.gain.setTargetAtTime(on ? clamp(f) * .68 * (.55 + .45 * Math.sin(wob * 23 + 3 * Math.sin(wob * 7.3))) : 0, t, .02);
-      oozeF.frequency.setTargetAtTime(330 + 260 * wet + 190 * Math.sin(wob * 9.1) + 140 * Math.sin(wob * 21.7), t, .02);
-      if (ok() && f > .05 && t > nextBub) { nextBub = t + (.03 + Math.random() * .16) / (.4 + f); const a = rr(240, 620); tone(t, a, a * rr(1.5, 2.3), rr(.014, .036), .05 + .10 * f); }
-    },
-    wipe(v, x = 0) { if (!ac) return; const t = ac.currentTime; wiper.ease(x); wipeG.gain.setTargetAtTime(on ? clamp(v) * .13 : 0, t, .04); wipeF.frequency.setTargetAtTime(900 + 1400 * clamp(v), t, .05); },
-    freed(s) {
-      if (!ok()) return; const t = ac.currentTime + .002; tone(t, 190, 44, .26, .8 + .2 * s); burst(t, 700, 170, 4, .19, .9 + .4 * s); burst(t + .05, 2600, 600, 1.2, .10, .22);
-      for (let i = 0; i < 6; i++) tone(t + .10 + i * .035 + Math.random() * .02, 420 + i * 70, 980 + i * 90, .02, .055);
-    },
-    tick(p = 1) { if (ok()) { tone(ac.currentTime, 720 * p, 690 * p, .05, .10); } },
-    steel() { if (ok()) { const t = ac.currentTime; tone(t, 3100, 3060, .05, .035); tone(t, 4730, 4700, .03, .02); } },
+    wipe(v, x = 0) { if (!loops) return; const t = ac.currentTime, k = clamp(v), w = loops.wipe; wiper.ease(x); w.g.setTargetAtTime(on ? k * .36 : 0, t, .035); w.s.setTargetAtTime(lerp(.7, 1.3, k), t, .05); w.f.setTargetAtTime(lerp(1600, 7000, k), t, .05); },
+    freed(s) { if (ok()) play('freed', .82 + .72 * s, lerp(1.16, .86, clamp(s)), .001, 0, 1); }, // the last of it slides out
+    tick(p = 1) { if (ok()) play('click', .18, p); },
+    steel() { if (ok()) play('steel', .22); },
     gush(k, dt, x = 0) { // the roar of a stream, breaking up as it dies
-      if (!ac) return; const t = ac.currentTime; flow.ease(clamp(x, -1, 1)); gushG.gain.setTargetAtTime(on ? k * .30 * (.82 + .18 * Math.sin(wob * 61)) : 0, t, .016); gushF.frequency.setTargetAtTime((deep ? .45 : 1) * (620 + 900 * k + 160 * Math.sin(wob * 13) + 90 * Math.sin(wob * 37)), t, .02); rumG.gain.setTargetAtTime(on ? k * .5 : 0, t, .02); wob += dt;
+      if (!loops) return; const t = ac.currentTime, q = clamp(k), { gush, deep: d } = loops; flow.ease(clamp(x, -1, 1)); wob += dt; const g = on ? .62 * q * (.80 + .20 * Math.sin(wob * 31)) : 0; gush.g.setTargetAtTime(g * 1.15, t, .016); gush.s.setTargetAtTime((deep ? .5 : 1) * lerp(.72, 1.12, q), t, .03); gush.f.setTargetAtTime((deep ? .5 : 1) * lerp(1500, 9500, q), t, .02);
+      d.g.setTargetAtTime(g * 1.5, t, .02); d.s.setTargetAtTime(.55, t, .05);
     },
-    slice(v) { if (!ok()) return; const t = ac.currentTime; if (t < nextSq) return; nextSq = t + rr(.022, .036); const f = rr(4200, 6200); burst(t, f, f * .7, 1.4, .034, .06 + .16 * clamp(v)); burst(t, rr(900, 1300), 700, 3, .03, .05 + .10 * clamp(v)); }, // a blade through skin
-    part(k) { if (!ok()) return; const t = ac.currentTime; burst(t, 3400, 700, 1.3, .085, .34 + .2 * k); tone(t + .02, 190, 90, .08, .20 + .1 * k); }, // the cut falls open
-    tock(v) { if (!ok()) return; const t = ac.currentTime; tone(t, 1280, 1180, .035, .05 + .24 * v); tone(t, 2650, 2600, .018, .10 * v); burst(t, 2200, 1200, 3, .012, .16 * v); }, // a small hard bead
-    drip() { if (ok()) { const a = rr(500, 700); tone(ac.currentTime, a, a * 1.7, .03, .06); } },
-    done() { if (!ok()) return; [523, 659, 784].forEach((f, i) => tone(ac.currentTime + i * .09, f, f, .28, .11, 'triangle')); }
+    slice(v) { if (!ok()) return; const t = ac.currentTime; if (t < nextSq) return; nextSq = t + vr(.034, .052); play('slice', .08 + .26 * clamp(v), lerp(.85, 1.2, clamp(v))); }, // a blade through skin
+    part(k) { if (ok()) play('part', .52 + .34 * k, lerp(1.1, .88, k)); }, // the cut falls open
+    tock(v) { if (ok()) play('tock', .12 + .52 * v, vr(.95, 1.08)); }, // a small hard bead
+    drip() { if (ok()) play('drip', .13, vr(.85, 1.2)); },
+    done() { if (ok()) [.75, .944, 1.123].forEach((r, i) => play('glass', .32, r, i * .10)); }
   };
   for (const n of ['creak', 'thud', 'give', 'spit', 'pop', 'quake', 'rip', 'fly', 'slosh', 'suck', 'snapThread', 'core', 'smack', 'squeak', 'slurp', 'splat', 'freed', 'tick', 'steel', 'slice', 'part', 'tock', 'drip', 'done']) { const f = api[n]; api[n] = (...a) => { f(...a); where = close = 0; }; } // a place holds for one sound
   return api;
